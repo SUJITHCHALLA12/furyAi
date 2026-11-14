@@ -1,0 +1,5 @@
+Train the wake word "Fury" for Android in Picovoice Console (https://console.picovoice.ai/),
+rename the downloaded .ppn file to:
+    fury_android.ppn
+and place it right here in:
+    app/src/main/assets/fury_android.ppn

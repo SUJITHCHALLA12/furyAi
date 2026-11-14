@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">furyAi</string>
+    <string name="accessibility_service_label">furyAi Autopilot</string>
+    <string name="accessibility_desc">Allows furyAi to observe the screen and perform taps, swipes, and text input on your behalf.</string>
+</resources>
