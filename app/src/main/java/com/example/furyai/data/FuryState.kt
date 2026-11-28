@@ -1,5 +1,6 @@
 package com.example.furyai.data
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -26,12 +27,20 @@ data class FuryLogEntry(
     val detail: String = ""
 )
 
+/** A pending sensitive-action confirmation. For a send it carries the draft the owner is approving. */
+data class FuryConfirmation(
+    val prompt: String,
+    val recipient: String = "",
+    val draftText: String = ""
+)
+
 data class FuryUiState(
     val isArmed: Boolean = false,
     val phase: FuryPhase = FuryPhase.DISARMED,
     val currentGoal: String = "",
     val lastSpoken: String = "Arm furyAi and say \"Fury\" when you need me, boss.",
-    val logs: List<FuryLogEntry> = emptyList()
+    val logs: List<FuryLogEntry> = emptyList(),
+    val pendingConfirmation: FuryConfirmation? = null
 )
 
 object FuryStateHolder {
@@ -68,5 +77,44 @@ object FuryStateHolder {
 
     fun clearLogs() {
         _state.update { it.copy(logs = emptyList()) }
+    }
+
+    // The on-screen Allow/Deny card and the spoken confirmation race on this deferred:
+    // whichever answer arrives first decides. Created per confirmation, never reused.
+    @Volatile
+    private var confirmationAnswer: CompletableDeferred<Boolean>? = null
+
+    fun setPendingConfirmation(confirmation: FuryConfirmation) {
+        confirmationAnswer = CompletableDeferred()
+        _state.update { it.copy(pendingConfirmation = confirmation) }
+    }
+
+    fun clearPendingConfirmation() {
+        confirmationAnswer = null
+        _state.update { it.copy(pendingConfirmation = null) }
+    }
+
+    /** The deferred the confirmation waiter races against the voice answer, if a card is up. */
+    fun pendingConfirmationAnswer(): CompletableDeferred<Boolean>? = confirmationAnswer
+
+    /** Called by the Fury Core Allow/Deny buttons. A late tap after an answer is a no-op. */
+    fun answerConfirmation(allowed: Boolean) {
+        confirmationAnswer?.complete(allowed)
+    }
+
+    // Take control: set by the Fury Core button, consumed by the engine between steps
+    // and again right after each planner reply (that reply is then discarded).
+    @Volatile
+    private var takeControlRequested = false
+
+    fun requestTakeControl() {
+        takeControlRequested = true
+    }
+
+    /** Returns true once per request, then clears the flag. */
+    fun consumeTakeControlRequest(): Boolean {
+        val requested = takeControlRequested
+        takeControlRequested = false
+        return requested
     }
 }
