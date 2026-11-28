@@ -74,6 +74,46 @@ class AgentGatesTest {
     }
 
     @Test
+    fun browserLaunchTargetHandsOff() {
+        assertEquals(
+            AgentGates.Decision.HANDOFF,
+            check(action = "launch", launchTarget = "com.android.chrome")
+        )
+    }
+
+    @Test
+    fun browserForegroundHandsOffForScreenAction() {
+        assertEquals(
+            AgentGates.Decision.HANDOFF,
+            check(action = "tap", activePackage = "org.mozilla.firefox")
+        )
+    }
+
+    @Test
+    fun blockedPackageStillBlocksInsteadOfHandingOff() {
+        assertEquals(
+            AgentGates.Decision.BLOCK,
+            check(action = "tap", activePackage = "com.phonepe.app")
+        )
+    }
+
+    @Test
+    fun handoffRunsBeforeModelTakeover() {
+        assertEquals(
+            AgentGates.Decision.HANDOFF,
+            check(action = "takeover", activePackage = "com.android.chrome")
+        )
+    }
+
+    @Test
+    fun ordinaryPackageIsUnaffectedByHandoffRule() {
+        assertEquals(
+            AgentGates.Decision.ALLOW,
+            check(action = "tap", activePackage = "com.android.settings", targetLabel = "Wi-Fi")
+        )
+    }
+
+    @Test
     fun unknownActionIsRejected() {
         assertEquals(AgentGates.Decision.BLOCK, check(action = "invented_action"))
     }
