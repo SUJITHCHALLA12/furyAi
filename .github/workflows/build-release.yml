@@ -21,13 +21,21 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Build debug APK
+      - name: Decode signing keystore
+        run: echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > "$RUNNER_TEMP/fury-release.keystore"
+
+      - name: Build signed release APK
+        env:
+          KEYSTORE_FILE: ${{ runner.temp }}/fury-release.keystore
+          KEYSTORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew :app:assembleDebug --stacktrace
+          ./gradlew :app:assembleRelease --stacktrace
 
       - name: Prepare APK asset
-        run: cp app/build/outputs/apk/debug/app-debug.apk furyai.apk
+        run: cp app/build/outputs/apk/release/app-release.apk furyai.apk
 
       - name: Publish to Releases (latest)
         uses: softprops/action-gh-release@v2
@@ -37,6 +45,6 @@ jobs:
           body: |
             Fury (furyAi) - standalone Android autopilot.
             Install furyai.apk on Android 10+ (built for the Redmi 9i, minSdk 29).
-            Debug build from the main branch, published automatically by CI.
+            Signed release build from the main branch, published automatically by CI. Updates install over previous versions without losing app data.
           files: furyai.apk
           make_latest: true
