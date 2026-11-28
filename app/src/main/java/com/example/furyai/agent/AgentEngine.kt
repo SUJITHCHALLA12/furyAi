@@ -8,6 +8,7 @@ import android.speech.tts.UtteranceProgressListener
 import android.util.Log
 import com.example.furyai.accessibility.AutopilotAccessibilityService
 import com.example.furyai.accessibility.ScreenCapture
+import com.example.furyai.data.FuryConfirmation
 import com.example.furyai.data.FuryPhase
 import com.example.furyai.data.FuryPrefs
 import com.example.furyai.data.FuryStateHolder
@@ -46,7 +47,9 @@ data class AgentAction(
     val label: String? = null,
     val reason: String? = null,
     val seconds: Float? = null,
-    val needs_confirm: Boolean = false
+    val needs_confirm: Boolean = false,
+    /** Recipient for a send (contact or chat name). Shown on the confirmation card. */
+    val to: String? = null
 )
 
 /**
@@ -164,8 +167,16 @@ class AgentEngine(
         }
 
         FuryStateHolder.setPhase(FuryPhase.EXECUTING)
+        FuryStateHolder.consumeTakeControlRequest() // drop any stale press from before this run
         val history = mutableListOf<String>()
+        // The send being composed: who it goes to, and the text typed. Shown on the confirm card.
+        var draftTo = ""
+        var draftText = ""
         for (step in 1..maxSteps) {
+            if (FuryStateHolder.consumeTakeControlRequest()) {
+                stopForTakeControl()
+                return
+            }
             val uiDump = withContext(Dispatchers.Main) { service.dumpScreenState() }
             val screenshot = withTimeoutOrNull(5_000) {
                 withContext(Dispatchers.Main) { service.captureScreenshotBase64() }
@@ -182,6 +193,11 @@ class AgentEngine(
                 FuryStateHolder.setPhase(FuryPhase.ERROR)
                 FuryStateHolder.addLog("ERROR", "Planner unreachable", "Check the Gemini key and network")
                 speak("Sorry boss, I lost connection to my planner.")
+                return
+            }
+            // Take control pressed while the planner was thinking: discard this reply, do not act on it.
+            if (FuryStateHolder.consumeTakeControlRequest()) {
+                stopForTakeControl()
                 return
             }
             history.add("Step $step: ${decision.action}")
@@ -215,6 +231,12 @@ class AgentEngine(
                     speak("I cannot control that app.")
                     return
                 }
+                AgentGates.Decision.HANDOFF -> {
+                    FuryStateHolder.setPhase(FuryPhase.CONFIRMING)
+                    FuryStateHolder.addLog("ERROR", "Browser handoff", "A browser is in front; the run stops here")
+                    speak("This opened a browser, boss. I stopped here — please finish it there.")
+                    return
+                }
                 AgentGates.Decision.TAKEOVER -> {
                     FuryStateHolder.setPhase(FuryPhase.CONFIRMING)
                     FuryStateHolder.addLog("ERROR", "Manual takeover required")
@@ -232,7 +254,18 @@ class AgentEngine(
                 } else {
                     "Boss, should I proceed with $label?"
                 }
-                if (!askUserConfirmation(prompt)) {
+                // Publish the card (recipient + draft for a send) alongside the spoken question.
+                val recipient = decision.to?.takeIf { it.isNotBlank() } ?: draftTo
+                val draft = if (decision.action == "type") decision.text.orEmpty() else draftText
+                FuryStateHolder.setPendingConfirmation(
+                    FuryConfirmation(prompt = prompt, recipient = recipient, draftText = draft)
+                )
+                val approved = try {
+                    askUserConfirmation(prompt)
+                } finally {
+                    FuryStateHolder.clearPendingConfirmation()
+                }
+                if (!approved) {
                     FuryStateHolder.addLog("ACTION", "Action denied")
                     history.add("The user denied the action.")
                     continue
@@ -240,6 +273,7 @@ class AgentEngine(
                 history.add("The user approved the action.")
             }
 
+            decision.to?.takeIf { it.isNotBlank() }?.let { draftTo = it }
             when (decision.action) {
                 "finish" -> {
                     speak(decision.reason?.takeIf { it.isNotBlank() } ?: FuryPersona.DONE_REPLY)
@@ -263,10 +297,12 @@ class AgentEngine(
                 "type" -> {
                     val txt = decision.text
                     if (txt != null) {
-                        if (!withContext(Dispatchers.Main) {
-                                service.typeText(txt, decision.label)
-                            }
-                        ) {
+                        val typed = withContext(Dispatchers.Main) {
+                            service.typeText(txt, decision.label)
+                        }
+                        if (typed) {
+                            draftText = txt
+                        } else {
                             FuryStateHolder.addLog("ERROR", "Text entry refused")
                         }
                     }
@@ -315,6 +351,13 @@ class AgentEngine(
 
         FuryStateHolder.setPhase(FuryPhase.ERROR)
         speak("Boss, I reached the step limit before finishing that task.")
+    }
+
+    /** The owner pressed Take control: stop the run gracefully and hand the phone over. */
+    private suspend fun stopForTakeControl() {
+        FuryStateHolder.setPhase(FuryPhase.CONFIRMING)
+        FuryStateHolder.addLog("USER", "User took control")
+        speak("Stopping here, boss. The phone is yours.")
     }
 
     private suspend fun planNextAction(
@@ -390,10 +433,15 @@ class AgentEngine(
         - Before a sensitive action, set needs_confirm=true. The app will ask the owner before it acts.
         - Return action "takeover" for logins, passwords, PINs, OTPs, CAPTCHAs, or payment card screens.
         - Never enter payment details or passwords.
+        - If a step opens a web browser, the run stops there and the task is handed to the owner. You cannot act inside a browser.
+
+        MESSAGING RULES
+        - For any send (message, call, post), add "to" with the recipient's name exactly as shown on screen, and put the message in "text". The owner sees both before a send is allowed.
+        - If a search or list shows more than one match for the recipient or the item (two contacts with the same name, several chats), do NOT pick one. Return action "takeover" with reason "choose which: <option A> or <option B>".
 
         OUTPUT
         Reply with ONLY one JSON object, no markdown:
-        {"action":"launch|tap|type|swipe|back|home|long_press|double_tap|wait|takeover|finish","x":0,"y":0,"x2":0,"y2":0,"text":"text to type","package":"app package or app label","label":"visible UI label","reason":"short reason","seconds":1.0,"needs_confirm":false}
+        {"action":"launch|tap|type|swipe|back|home|long_press|double_tap|wait|takeover|finish","x":0,"y":0,"x2":0,"y2":0,"text":"text to type","package":"app package or app label","label":"visible UI label","reason":"short reason","seconds":1.0,"needs_confirm":false,"to":"recipient name for a send"}
         Use only those eleven action names. Coordinates are relative 0 to 1000 over the full display. Do not provide thought or reasoning fields.
         For tap, use a visible label or x and y. For type, provide text and optionally the target label. For swipe, provide x, y, x2 and y2.
 
