@@ -1,9 +1,7 @@
 # Fury
 
-Fury is a standalone Android autopilot that operates your phone from a plain-language command - no PC, no ADB, everything runs on the device itself.
-It sees the screen through MediaProjection capture, acts through an Accessibility Service, and plans each step with Gemini 2.5 Flash, taking typed commands or hands-free wake-word control.
-Deterministic safety gates guard every action: banking and authenticator apps are hard-blocked, sensitive actions ask for approval first, and logins, CAPTCHAs and password fields hand control straight back to you.
-Built for Android 10 and above (application ID com.fury.agent), with Fury Core, Activity and Setup screens and a live activity log of everything it does.
+Fury is a standalone Android autopilot - give it a command in plain words and it operates your phone itself, no PC or ADB needed.
+It sees the screen, taps and types through accessibility, plans each step with Gemini 2.5 Flash, and keeps banking apps blocked and sensitive actions behind your approval.
 
 ## Build
 
