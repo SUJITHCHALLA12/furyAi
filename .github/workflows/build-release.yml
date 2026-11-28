@@ -22,7 +22,7 @@ jobs:
           java-version: '17'
 
       - name: Decode signing keystore
-        run: echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > "$RUNNER_TEMP/fury-release.keystore"
+        run: echo "${{ secrets.KEYSTORE_BASE64 }}" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/fury-release.keystore"
 
       - name: Build signed release APK
         env:
