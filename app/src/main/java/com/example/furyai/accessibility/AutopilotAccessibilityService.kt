@@ -165,6 +165,14 @@ class AutopilotAccessibilityService : AccessibilityService() {
         return tapCoordinates(rect.centerX().toFloat(), rect.centerY().toFloat())
     }
 
+    fun clickLabel(label: String): Boolean {
+        val index = currentNodes.indexOfFirst { node ->
+            val nodeLabel = (node.text ?: node.contentDescription)?.toString().orEmpty()
+            nodeLabel.equals(label, ignoreCase = true)
+        }
+        return index >= 0 && clickElement(index)
+    }
+
     fun typeIntoElement(index: Int, text: String): Boolean {
         val node = currentNodes.getOrNull(index) ?: return false
         // Password entry is never automated, even if the model selected this node.
@@ -184,6 +192,18 @@ class AutopilotAccessibilityService : AccessibilityService() {
         return node.performAction(AccessibilityNodeInfo.ACTION_PASTE)
     }
 
+    fun typeText(text: String, label: String?): Boolean {
+        val index = currentNodes.indexOfFirst { node ->
+            if (!node.isEditable) return@indexOfFirst false
+            if (label.isNullOrBlank()) node.isFocused
+            else {
+                val nodeLabel = (node.text ?: node.contentDescription)?.toString().orEmpty()
+                nodeLabel.contains(label, ignoreCase = true)
+            }
+        }
+        return index >= 0 && typeIntoElement(index, text)
+    }
+
     fun tapCoordinates(x: Float, y: Float): Boolean {
         val path = Path().apply { moveTo(x, y) }
         val stroke = GestureDescription.StrokeDescription(path, 0L, 60L)
@@ -195,6 +215,46 @@ class AutopilotAccessibilityService : AccessibilityService() {
     }
 
     fun tapRelativeCoordinates(x: Float, y: Float): Boolean {
+        val (pixelX, pixelY) = toDisplayPixels(x, y)
+        return tapCoordinates(pixelX, pixelY)
+    }
+
+    fun swipeRelativeCoordinates(x: Float, y: Float, x2: Float, y2: Float, seconds: Float): Boolean {
+        val (pixelX, pixelY) = toDisplayPixels(x, y)
+        val (pixelX2, pixelY2) = toDisplayPixels(x2, y2)
+        val path = Path().apply {
+            moveTo(pixelX, pixelY)
+            lineTo(pixelX2, pixelY2)
+        }
+        val stroke = GestureDescription.StrokeDescription(
+            path,
+            0L,
+            (seconds.coerceIn(0.1f, 10f) * 1000).toLong()
+        )
+        return dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
+    }
+
+    fun longPressRelativeCoordinates(x: Float, y: Float, seconds: Float): Boolean {
+        val (pixelX, pixelY) = toDisplayPixels(x, y)
+        val path = Path().apply { moveTo(pixelX, pixelY) }
+        val stroke = GestureDescription.StrokeDescription(
+            path,
+            0L,
+            (seconds.coerceIn(0.5f, 10f) * 1000).toLong()
+        )
+        return dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
+    }
+
+    fun doubleTapRelativeCoordinates(x: Float, y: Float): Boolean {
+        val (pixelX, pixelY) = toDisplayPixels(x, y)
+        val path = Path().apply { moveTo(pixelX, pixelY) }
+        val builder = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0L, 60L))
+            .addStroke(GestureDescription.StrokeDescription(path, 120L, 60L))
+        return dispatchGesture(builder.build(), null, null)
+    }
+
+    private fun toDisplayPixels(x: Float, y: Float): Pair<Float, Float> {
         if (ScreenCapture.displayWidth <= 0 || ScreenCapture.displayHeight <= 0) {
             ScreenCapture.updateDisplaySize(this)
         }
@@ -202,7 +262,7 @@ class AutopilotAccessibilityService : AccessibilityService() {
         val maxY = (ScreenCapture.displayHeight - 1).coerceAtLeast(0)
         val pixelX = maxX * x.coerceIn(0f, 1000f) / 1000f
         val pixelY = maxY * y.coerceIn(0f, 1000f) / 1000f
-        return tapCoordinates(pixelX, pixelY)
+        return pixelX to pixelY
     }
 
     fun scroll(direction: String): Boolean {

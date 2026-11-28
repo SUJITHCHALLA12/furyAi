@@ -3,6 +3,10 @@
 The current app uses a three-tab Jetpack Compose layout. All screens observe
 `FuryStateHolder`; the tabs are Fury Core, Activity, and Setup.
 
+The model executor accepts exactly these actions: `launch`, `tap`, `type`, `swipe`,
+`back`, `home`, `long_press`, `double_tap`, `wait`, `takeover`, and `finish`.
+Screen coordinates use the full display on a 0–1000 scale.
+
 ## Fury Core
 
 - Fury name, current phase badge, and readiness chips for microphone, accessibility,

@@ -28,6 +28,7 @@ fun SettingsScreen(
     hasMicPermission: Boolean,
     hasAccessibility: Boolean,
     hasScreenCapture: Boolean,
+    requiresProjectionCapture: Boolean,
     hasWakeModel: Boolean,
     isBatteryUnrestricted: Boolean,
     onSaveKeys: (String, String) -> Unit,
@@ -35,6 +36,7 @@ fun SettingsScreen(
     onFollowUpToggle: (Boolean) -> Unit,
     onRequestMic: () -> Unit,
     onOpenAccessibility: () -> Unit,
+    onOpenAppDetails: () -> Unit,
     onRequestScreenCapture: () -> Unit,
     onStopScreenCapture: () -> Unit,
     onRequestBatteryExemption: () -> Unit
@@ -115,16 +117,24 @@ fun SettingsScreen(
                 onAction = onOpenAccessibility
             )
             HorizontalDivider(color = FuryColors.Border)
-            PermissionRow(
-                title = "Screen capture",
-                subtitle = "Required to inspect the screen. Android shows its own consent prompt.",
-                granted = hasScreenCapture,
-                buttonLabel = "Allow",
-                onAction = onRequestScreenCapture,
-                grantedActionLabel = "Stop",
-                onGrantedAction = onStopScreenCapture
-            )
-            HorizontalDivider(color = FuryColors.Border)
+            if (requiresProjectionCapture) {
+                PermissionRow(
+                    title = "Screen capture",
+                    subtitle = "Android 10 requires consent for each capture session.",
+                    granted = hasScreenCapture,
+                    buttonLabel = "Allow",
+                    onAction = onRequestScreenCapture,
+                    grantedActionLabel = "Stop",
+                    onGrantedAction = onStopScreenCapture
+                )
+                HorizontalDivider(color = FuryColors.Border)
+            } else {
+                Text(
+                    text = "Screen capture uses Android Accessibility on this version; no separate capture grant is needed.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = FuryColors.Emerald
+                )
+            }
             PermissionRow(
                 title = "Unrestricted Battery",
                 subtitle = "Prevents Doze from pausing wake-word listening",
@@ -142,6 +152,17 @@ fun SettingsScreen(
                 style = MaterialTheme.typography.bodySmall,
                 color = if (hasWakeModel) FuryColors.Emerald else FuryColors.Amber
             )
+        }
+
+        SettingsCard(title = "Keep Fury available on MIUI") {
+            Text(
+                text = "MIUI may pause background services. In Fury's app settings, enable Autostart, set Battery saver to No restrictions, and allow background pop-up windows. Lock Fury in Recents. Labels vary by MIUI version.",
+                style = MaterialTheme.typography.bodySmall,
+                color = FuryColors.TextMuted
+            )
+            OutlinedButton(onClick = onOpenAppDetails, modifier = Modifier.fillMaxWidth()) {
+                Text("Open Fury app settings")
+            }
         }
 
         SettingsCard(title = "Fury Behavior") {

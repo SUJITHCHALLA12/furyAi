@@ -21,10 +21,10 @@ internal object AgentGates {
         "\\b(send|pay|post|buy|purchase|order|delete|remove|transfer|submit|call|book)\\b",
         RegexOption.IGNORE_CASE
     )
-    private val screenActions = setOf("click", "type", "tap_xy", "scroll", "back", "home")
-    private val knownActions = screenActions + setOf(
-        "open_app", "wait", "confirm", "takeover", "done", "fail"
+    private val screenActions = setOf(
+        "tap", "type", "swipe", "back", "home", "long_press", "double_tap"
     )
+    private val knownActions = screenActions + setOf("launch", "wait", "takeover", "finish")
 
     fun check(
         action: String,
@@ -36,7 +36,7 @@ internal object AgentGates {
         modelNeedsConfirm: Boolean
     ): Decision {
         // 1. A block cannot be overridden by any later decision.
-        val targetPackage = if (action == "open_app") launchTarget else activePackage
+        val targetPackage = if (action == "launch") launchTarget else activePackage
         if (isBlocked(targetPackage)) return Decision.BLOCK
 
         // 2. The model may always ask for a human takeover.
@@ -44,7 +44,7 @@ internal object AgentGates {
         if (action !in knownActions) return Decision.BLOCK
 
         // 3. Launch and other non-screen actions use the model's confirm flag.
-        if (action == "open_app") {
+        if (action == "launch") {
             return if (modelNeedsConfirm) Decision.CONFIRM else Decision.ALLOW
         }
         if (action !in screenActions) {
@@ -61,7 +61,8 @@ internal object AgentGates {
 
         // 6. A model flag or a sensitive target requires explicit approval.
         if (modelNeedsConfirm || confirmWords.containsMatchIn(targetLabel) ||
-            (action == "tap_xy" && confirmWords.containsMatchIn(screenText))
+            (action in setOf("tap", "swipe", "long_press", "double_tap") &&
+                confirmWords.containsMatchIn(screenText))
         ) {
             return Decision.CONFIRM
         }

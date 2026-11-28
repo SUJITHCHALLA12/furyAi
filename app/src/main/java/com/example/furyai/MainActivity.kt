@@ -89,7 +89,9 @@ fun FuryAiApp() {
             Manifest.permission.RECORD_AUDIO
         ) == PackageManager.PERMISSION_GRANTED
         hasAccessibility = AutopilotAccessibilityService.instance != null
-        hasScreenCapture = ScreenCapture.isRunning
+        // Android 11+ captures through AccessibilityService.takeScreenshot.
+        // MediaProjection is required only on Android 10 (API 29).
+        hasScreenCapture = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R || ScreenCapture.isRunning
         val pm = context.getSystemService(PowerManager::class.java)
         isBatteryUnrestricted = pm.isIgnoringBatteryOptimizations(context.packageName)
     }
@@ -218,6 +220,7 @@ fun FuryAiApp() {
                     hasMicPermission = hasMic,
                     hasAccessibility = hasAccessibility,
                     hasScreenCapture = hasScreenCapture,
+                    requiresProjectionCapture = Build.VERSION.SDK_INT < Build.VERSION_CODES.R,
                     hasWakeModel = hasWakeModel,
                     isBatteryUnrestricted = isBatteryUnrestricted,
                     onSaveKeys = { p, g ->
@@ -237,6 +240,13 @@ fun FuryAiApp() {
                     onRequestMic = { permissionLauncher.launch(perms) },
                     onOpenAccessibility = {
                         context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                    },
+                    onOpenAppDetails = {
+                        context.startActivity(
+                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                data = Uri.parse("package:${context.packageName}")
+                            }
+                        )
                     },
                     onRequestScreenCapture = {
                         val manager = context.getSystemService(MediaProjectionManager::class.java)

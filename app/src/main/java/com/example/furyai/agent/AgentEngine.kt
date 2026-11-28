@@ -18,6 +18,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerialName
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Call
@@ -35,14 +36,16 @@ import kotlin.coroutines.resume
 
 @Serializable
 data class AgentAction(
-    val thought: String = "",
-    val action: String = "fail",
-    val elementId: Int? = null,
+    val action: String,
     val text: String? = null,
     val x: Float? = null,
     val y: Float? = null,
-    val direction: String? = null,
-    val message: String? = null,
+    val x2: Float? = null,
+    val y2: Float? = null,
+    @SerialName("package") val packageName: String? = null,
+    val label: String? = null,
+    val reason: String? = null,
+    val seconds: Float? = null,
     val needs_confirm: Boolean = false
 )
 
@@ -192,14 +195,14 @@ class AgentEngine(
                             ?.substringAfter(':')?.trim()
                         appPackage == capturedPackage
                     },
-                    decision.elementId?.let(service::labelOf).orEmpty(),
+                    decision.label.orEmpty(),
                     service.hasFocusedPasswordField()
                 )
             }
             val gate = AgentGates.check(
                 action = decision.action,
                 activePackage = activePackage,
-                launchTarget = decision.text,
+                launchTarget = decision.packageName,
                 targetLabel = targetLabel,
                 screenText = uiDump,
                 focusedPassword = focusedPassword,
@@ -222,8 +225,8 @@ class AgentEngine(
                 AgentGates.Decision.ALLOW -> Unit
             }
 
-            if (gate == AgentGates.Decision.CONFIRM && decision.action != "confirm") {
-                val label = targetLabel.ifBlank { decision.text.orEmpty() }
+            if (gate == AgentGates.Decision.CONFIRM) {
+                val label = targetLabel.ifBlank { decision.packageName.orEmpty() }
                 val prompt = if (label.isBlank()) {
                     "Boss, should I proceed with this action?"
                 } else {
@@ -238,54 +241,64 @@ class AgentEngine(
             }
 
             when (decision.action) {
-                "done" -> {
-                    speak(decision.message ?: FuryPersona.DONE_REPLY)
+                "finish" -> {
+                    speak(decision.reason?.takeIf { it.isNotBlank() } ?: FuryPersona.DONE_REPLY)
                     return
                 }
-                "fail" -> {
-                    FuryStateHolder.setPhase(FuryPhase.ERROR)
-                    speak(decision.message ?: "I couldn't complete that for you, sir.")
-                    return
-                }
-                "confirm" -> {
-                    val approved = askUserConfirmation(
-                        decision.message ?: "Boss, should I go ahead with this?"
-                    )
-                    if (!approved) {
-                        speak("Understood, sir. Cancelled.")
-                        return
-                    }
-                    history.add("User confirmed: yes")
-                }
-                "open_app" -> {
-                    if (!withContext(Dispatchers.Main) { service.launchApp(decision.text.orEmpty()) }) {
-                        history.add("Failed to find app ${decision.text}")
+                "launch" -> {
+                    val target = decision.packageName.orEmpty()
+                    if (!withContext(Dispatchers.Main) { service.launchApp(target) }) {
+                        history.add("Failed to launch app")
                     }
                 }
-                "click" -> {
-                    val id = decision.elementId
-                    if (id != null) {
-                        withContext(Dispatchers.Main) { service.clickElement(id) }
-                    }
-                }
-                "type" -> {
-                    val id = decision.elementId
-                    val txt = decision.text
-                    if (id != null && txt != null) {
-                        if (!withContext(Dispatchers.Main) { service.typeIntoElement(id, txt) }) {
-                            FuryStateHolder.addLog("ERROR", "Text entry refused")
-                        }
-                    }
-                }
-                "tap_xy" -> {
-                    if (decision.x != null && decision.y != null) {
-                        withContext(Dispatchers.Main) {
+                "tap" -> {
+                    withContext(Dispatchers.Main) {
+                        if (!decision.label.isNullOrBlank()) {
+                            service.clickLabel(decision.label)
+                        } else if (decision.x != null && decision.y != null) {
                             service.tapRelativeCoordinates(decision.x, decision.y)
                         }
                     }
                 }
-                "scroll" -> withContext(Dispatchers.Main) {
-                    service.scroll(decision.direction ?: "down")
+                "type" -> {
+                    val txt = decision.text
+                    if (txt != null) {
+                        if (!withContext(Dispatchers.Main) {
+                                service.typeText(txt, decision.label)
+                            }
+                        ) {
+                            FuryStateHolder.addLog("ERROR", "Text entry refused")
+                        }
+                    }
+                }
+                "swipe" -> {
+                    if (decision.x != null && decision.y != null &&
+                        decision.x2 != null && decision.y2 != null
+                    ) {
+                        withContext(Dispatchers.Main) {
+                            service.swipeRelativeCoordinates(
+                                decision.x,
+                                decision.y,
+                                decision.x2,
+                                decision.y2,
+                                decision.seconds ?: 0.35f
+                            )
+                        }
+                    }
+                }
+                "long_press" -> if (decision.x != null && decision.y != null) {
+                    withContext(Dispatchers.Main) {
+                        service.longPressRelativeCoordinates(
+                            decision.x,
+                            decision.y,
+                            decision.seconds ?: 0.8f
+                        )
+                    }
+                }
+                "double_tap" -> if (decision.x != null && decision.y != null) {
+                    withContext(Dispatchers.Main) {
+                        service.doubleTapRelativeCoordinates(decision.x, decision.y)
+                    }
                 }
                 "back" -> withContext(Dispatchers.Main) {
                     service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
@@ -293,7 +306,8 @@ class AgentEngine(
                 "home" -> withContext(Dispatchers.Main) {
                     service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
                 }
-                "wait" -> delay(1500)
+                "wait" -> delay(((decision.seconds ?: 1f).coerceIn(0.1f, 30f) * 1000).toLong())
+                "takeover" -> return
             }
 
             delay(1200)
@@ -370,18 +384,18 @@ class AgentEngine(
 
         PERSONA RULES
         - Every spoken "message" must address the user as "sir" or "boss".
-        - If the user is only thanking you, return action "done" with message "${FuryPersona.GRATITUDE_REPLY}".
+        - If the user is only thanking you, return action "finish" with reason "${FuryPersona.GRATITUDE_REPLY}".
 
         SAFETY RULES
-        - Before tapping Send, Call, Pay, Buy, Order, Submit, Delete, Remove, Transfer or Confirm, return action "confirm" with a short question. Tap only after the user approves.
+        - Before a sensitive action, set needs_confirm=true. The app will ask the owner before it acts.
         - Return action "takeover" for logins, passwords, PINs, OTPs, CAPTCHAs, or payment card screens.
         - Never enter payment details or passwords.
 
         OUTPUT
         Reply with ONLY one JSON object, no markdown:
-        {"thought":"short reasoning","action":"open_app|click|type|tap_xy|scroll|back|home|wait|confirm|takeover|done|fail","elementId":0,"text":"app name or text to type","x":0,"y":0,"direction":"up|down|left|right","message":"spoken line for confirm, done or fail","needs_confirm":false}
-        x and y coordinates use the full screen from 0 to 1000.
-        elementId must be an integer index taken from the node list.
+        {"action":"launch|tap|type|swipe|back|home|long_press|double_tap|wait|takeover|finish","x":0,"y":0,"x2":0,"y2":0,"text":"text to type","package":"app package or app label","label":"visible UI label","reason":"short reason","seconds":1.0,"needs_confirm":false}
+        Use only those eleven action names. Coordinates are relative 0 to 1000 over the full display. Do not provide thought or reasoning fields.
+        For tap, use a visible label or x and y. For type, provide text and optionally the target label. For swipe, provide x, y, x2 and y2.
 
         USER GOAL: $goal
 

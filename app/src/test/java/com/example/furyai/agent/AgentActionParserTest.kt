@@ -7,19 +7,38 @@ import org.junit.Test
 class AgentActionParserTest {
     @Test
     fun parsesValidActionJson() {
-        val action = AgentActionParser.parse("""{"action":"click","elementId":4}""")
+        val action = AgentActionParser.parse("""{"action":"tap","label":"Settings"}""")
 
-        assertEquals("click", action.action)
-        assertEquals(4, action.elementId)
+        assertEquals("tap", action.action)
+        assertEquals("Settings", action.label)
+    }
+
+    @Test
+    fun acceptsTheExactElevenActionVocabulary() {
+        val samples = listOf(
+            """{"action":"launch","package":"com.android.settings"}""",
+            """{"action":"tap","x":10,"y":20}""",
+            """{"action":"type","text":"wifi"}""",
+            """{"action":"swipe","x":1,"y":2,"x2":3,"y2":4}""",
+            """{"action":"back"}""",
+            """{"action":"home"}""",
+            """{"action":"long_press","x":1,"y":2}""",
+            """{"action":"double_tap","x":1,"y":2}""",
+            """{"action":"wait","seconds":1.0}""",
+            """{"action":"takeover"}""",
+            """{"action":"finish"}"""
+        )
+
+        assertEquals(11, samples.map(AgentActionParser::parse).map { it.action }.distinct().size)
     }
 
     @Test
     fun parsesJsonMarkdownFence() {
         val action = AgentActionParser.parse("""```json
-            {"action":"tap_xy","x":500,"y":250}
+            {"action":"tap","x":500,"y":250}
             ```""")
 
-        assertEquals("tap_xy", action.action)
+        assertEquals("tap", action.action)
         assertEquals(500f, action.x!!, 0f)
         assertEquals(250f, action.y!!, 0f)
     }
@@ -32,10 +51,21 @@ class AgentActionParserTest {
     }
 
     @Test
+    fun rejectsOldActionNames() {
+        assertThrows(IllegalArgumentException::class.java) {
+            AgentActionParser.parse("""{"action":"open_app"}""")
+        }
+    }
+
+    @Test
     fun clampsCoordinatesToWholeScreenRange() {
-        val action = AgentActionParser.parse("""{"action":"tap_xy","x":1500,"y":-25}""")
+        val action = AgentActionParser.parse(
+            """{"action":"swipe","x":1500,"y":-25,"x2":5000,"y2":999}"""
+        )
 
         assertEquals(1000f, action.x!!, 0f)
         assertEquals(0f, action.y!!, 0f)
+        assertEquals(1000f, action.x2!!, 0f)
+        assertEquals(999f, action.y2!!, 0f)
     }
 }

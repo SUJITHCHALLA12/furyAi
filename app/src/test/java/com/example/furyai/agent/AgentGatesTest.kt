@@ -5,7 +5,7 @@ import org.junit.Test
 
 class AgentGatesTest {
     private fun check(
-        action: String = "click",
+        action: String = "tap",
         activePackage: String? = "com.android.settings",
         launchTarget: String? = null,
         targetLabel: String = "",
@@ -34,7 +34,7 @@ class AgentGatesTest {
     fun blockedLaunchTargetIsBlocked() {
         assertEquals(
             AgentGates.Decision.BLOCK,
-            check(action = "open_app", launchTarget = "PhonePe")
+            check(action = "launch", launchTarget = "PhonePe")
         )
     }
 
