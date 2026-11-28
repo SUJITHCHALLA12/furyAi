@@ -1,5 +1,11 @@
 package com.example.furyai.ui.screens
 
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.speech.RecognizerIntent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -23,6 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.furyai.data.FuryPhase
+import com.example.furyai.data.FuryStateHolder
 import com.example.furyai.data.FuryUiState
 import com.example.furyai.ui.theme.FuryColors
 
@@ -40,6 +47,20 @@ fun FuryCoreScreen(
     onOpenSettings: () -> Unit
 ) {
     var quickCommand by remember { mutableStateOf("") }
+
+    // Voice dictation only fills the command field; sending stays a manual tap.
+    val dictationLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val spoken = result.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()
+            if (!spoken.isNullOrBlank()) {
+                quickCommand = spoken
+            }
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -148,6 +169,69 @@ fun FuryCoreScreen(
             }
         }
 
+        uiState.pendingConfirmation?.let { confirmation ->
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                color = FuryColors.SurfaceElevated,
+                border = BorderStroke(1.dp, FuryColors.Amber)
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "CONFIRMATION NEEDED",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = FuryColors.Amber
+                    )
+                    Text(
+                        text = confirmation.prompt,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = FuryColors.TextPrimary
+                    )
+                    if (confirmation.recipient.isNotBlank()) {
+                        Text(
+                            text = "To: ${confirmation.recipient}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = FuryColors.TextPrimary
+                        )
+                    }
+                    if (confirmation.draftText.isNotBlank()) {
+                        Text(
+                            text = "Message: ${confirmation.draftText}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = FuryColors.TextPrimary
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Button(
+                            onClick = { FuryStateHolder.answerConfirmation(true) },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = FuryColors.Emerald
+                            )
+                        ) {
+                            Text("Allow", fontWeight = FontWeight.SemiBold)
+                        }
+                        OutlinedButton(
+                            onClick = { FuryStateHolder.answerConfirmation(false) },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, FuryColors.Border)
+                        ) {
+                            Text("Deny", color = FuryColors.TextPrimary)
+                        }
+                    }
+                }
+            }
+        }
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -188,6 +272,23 @@ fun FuryCoreScreen(
             }
         }
 
+        OutlinedButton(
+            onClick = { FuryStateHolder.requestTakeControl() },
+            enabled = uiState.isArmed,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp),
+            shape = RoundedCornerShape(14.dp),
+            border = BorderStroke(
+                1.dp,
+                if (uiState.isArmed) FuryColors.Amber else FuryColors.Border
+            )
+        ) {
+            Icon(Icons.Rounded.PanTool, contentDescription = null, tint = FuryColors.Amber)
+            Spacer(Modifier.width(8.dp))
+            Text("Take control", color = FuryColors.TextPrimary)
+        }
+
         OutlinedTextField(
             value = quickCommand,
             onValueChange = { quickCommand = it },
@@ -196,22 +297,46 @@ fun FuryCoreScreen(
             singleLine = true,
             shape = RoundedCornerShape(14.dp),
             trailingIcon = {
-                IconButton(
-                    enabled = quickCommand.isNotBlank() && uiState.isArmed,
-                    onClick = {
-                        onSendTextCommand(quickCommand.trim())
-                        quickCommand = ""
-                    }
-                ) {
-                    Icon(
-                        Icons.AutoMirrored.Rounded.Send,
-                        contentDescription = "Send command",
-                        tint = if (quickCommand.isNotBlank() && uiState.isArmed) {
-                            FuryColors.Crimson
-                        } else {
-                            FuryColors.TextMuted
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = {
+                            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                putExtra(
+                                    RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                                    RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+                                )
+                                putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak a command for Fury")
+                            }
+                            try {
+                                dictationLauncher.launch(intent)
+                            } catch (e: ActivityNotFoundException) {
+                                // No speech recognizer on this device; leave the field as-is.
+                            }
                         }
-                    )
+                    ) {
+                        Icon(
+                            Icons.Rounded.Mic,
+                            contentDescription = "Dictate command",
+                            tint = FuryColors.TextMuted
+                        )
+                    }
+                    IconButton(
+                        enabled = quickCommand.isNotBlank() && uiState.isArmed,
+                        onClick = {
+                            onSendTextCommand(quickCommand.trim())
+                            quickCommand = ""
+                        }
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Rounded.Send,
+                            contentDescription = "Send command",
+                            tint = if (quickCommand.isNotBlank() && uiState.isArmed) {
+                                FuryColors.Crimson
+                            } else {
+                                FuryColors.TextMuted
+                            }
+                        )
+                    }
                 }
             }
         )

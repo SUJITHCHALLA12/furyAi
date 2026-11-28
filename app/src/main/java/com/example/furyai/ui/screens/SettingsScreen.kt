@@ -18,6 +18,15 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.furyai.ui.theme.FuryColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
 
 @Composable
 fun SettingsScreen(
@@ -45,6 +54,10 @@ fun SettingsScreen(
     var geminiInput by remember(geminiKey) { mutableStateOf(geminiKey) }
     var showKeys by remember { mutableStateOf(false) }
     var savedBanner by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    var testInFlight by remember { mutableStateOf(false) }
+    var testMessage by remember { mutableStateOf<String?>(null) }
+    var testSucceeded by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -81,7 +94,7 @@ fun SettingsScreen(
 
             OutlinedTextField(
                 value = geminiInput,
-                onValueChange = { geminiInput = it; savedBanner = false },
+                onValueChange = { geminiInput = it; savedBanner = false; testMessage = null },
                 label = { Text("Gemini API Key") },
                 visualTransformation = if (showKeys) VisualTransformation.None else PasswordVisualTransformation(),
                 singleLine = true,
@@ -97,6 +110,43 @@ fun SettingsScreen(
                 colors = ButtonDefaults.buttonColors(containerColor = FuryColors.Crimson)
             ) {
                 Text(if (savedBanner) "Saved ✓" else "Save Keys")
+            }
+
+            OutlinedButton(
+                onClick = {
+                    // Tests the currently saved Gemini key, not unsaved edits above.
+                    val key = geminiKey
+                    if (key.isBlank()) {
+                        testSucceeded = false
+                        testMessage = "No Gemini key saved yet — save one first, then test."
+                    } else {
+                        testInFlight = true
+                        testMessage = null
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) { testGeminiConnection(key) }
+                            testSucceeded = result.ok
+                            testMessage = result.message
+                            testInFlight = false
+                        }
+                    }
+                },
+                enabled = !testInFlight,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, FuryColors.Border)
+            ) {
+                Text(
+                    if (testInFlight) "Testing…" else "Test connection",
+                    color = FuryColors.TextPrimary
+                )
+            }
+
+            testMessage?.let { message ->
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (testSucceeded) FuryColors.Emerald else FuryColors.Amber
+                )
             }
         }
 
@@ -266,5 +316,49 @@ private fun SwitchRow(
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = FuryColors.TextMuted)
         }
         Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+private data class GeminiTestResult(val ok: Boolean, val message: String)
+
+private val geminiTestClient = OkHttpClient()
+
+/**
+ * One minimal generateContent call ("ping") against the same endpoint and header
+ * shape the planner uses. The key travels in a header and is never logged or shown.
+ * Blocking — call on a background dispatcher.
+ */
+private fun testGeminiConnection(apiKey: String): GeminiTestResult {
+    return try {
+        val payload = JSONObject().put(
+            "contents",
+            JSONArray().put(
+                JSONObject().put(
+                    "parts",
+                    JSONArray().put(JSONObject().put("text", "ping"))
+                )
+            )
+        )
+        val request = Request.Builder()
+            .url("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent")
+            .header("x-goog-api-key", apiKey)
+            .post(payload.toString().toRequestBody("application/json".toMediaType()))
+            .build()
+        geminiTestClient.newCall(request).execute().use { response ->
+            if (response.isSuccessful) {
+                GeminiTestResult(true, "Connected — Gemini replied OK")
+            } else {
+                val detail = runCatching {
+                    JSONObject(response.body?.string().orEmpty())
+                        .optJSONObject("error")
+                        ?.optString("message")
+                        .orEmpty()
+                }.getOrDefault("")
+                val suffix = if (detail.isNotBlank()) ": ${detail.take(120)}" else ""
+                GeminiTestResult(false, "Failed — HTTP ${response.code}$suffix")
+            }
+        }
+    } catch (e: Exception) {
+        GeminiTestResult(false, "Failed — ${e.message ?: e.javaClass.simpleName}")
     }
 }

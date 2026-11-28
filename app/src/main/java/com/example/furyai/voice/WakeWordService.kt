@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
@@ -15,6 +16,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -31,12 +33,15 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
@@ -47,6 +52,7 @@ class WakeWordService : Service() {
         const val ACTION_START = "com.example.furyai.START_FURY"
         const val ACTION_MANUAL_WAKE = "com.example.furyai.MANUAL_WAKE_FURY"
         const val ACTION_TEXT_COMMAND = "com.example.furyai.TEXT_COMMAND"
+        const val ACTION_STOP = "com.example.furyai.STOP_FURY"
         const val EXTRA_COMMAND_TEXT = "command_text"
         const val FURY_PPN_ASSET = "fury_android.ppn"
 
@@ -71,6 +77,8 @@ class WakeWordService : Service() {
 
     private var listenJob: Job? = null
     private var agent: AgentEngine? = null
+    private var edgeOrb: EdgeOrbOverlay? = null
+    private var wakeLock: PowerManager.WakeLock? = null
 
     @Volatile
     private var manualWakeRequested = false
@@ -86,6 +94,13 @@ class WakeWordService : Service() {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
         )
 
+        // The listening notification's Stop action ends everything, like disarming.
+        if (intent?.action == ACTION_STOP) {
+            listenJob?.cancel()
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
         when (intent?.action) {
             ACTION_MANUAL_WAKE -> manualWakeRequested = true
             ACTION_TEXT_COMMAND -> intent?.getStringExtra(EXTRA_COMMAND_TEXT)
@@ -98,6 +113,7 @@ class WakeWordService : Service() {
         if (listenJob == null) {
             val engine = agent ?: AgentEngine(this, prefs).also { agent = it }
             FuryStateHolder.setArmed(true)
+            edgeOrb = EdgeOrbOverlay(this) { manualWakeRequested = true }.also { it.show() }
             listenJob = scope.launch { runFuryLoop(engine) }
         }
         return START_STICKY
@@ -219,10 +235,13 @@ class WakeWordService : Service() {
     private suspend fun handleWakeInteraction(engine: AgentEngine) {
         FuryStateHolder.addLog("WAKE", "Fury woke", "Wake word or manual wake")
         FuryStateHolder.setPhase(FuryPhase.AWAKE)
-        updateNotification("Fury awake, listening, boss...")
+        wakeScreen()
         engine.speak(FuryPersona.WAKE_REPLY)
 
+        updateListeningNotification()
+        edgeOrb?.setListening(true)
         val command = listenOnce()
+        edgeOrb?.setListening(false)
         if (command.isNullOrBlank()) {
             FuryStateHolder.addLog("ERROR", "Heard nothing")
             engine.speak("Sorry boss, I didn't catch that.")
@@ -256,12 +275,25 @@ class WakeWordService : Service() {
         }
     }
 
-    /** One rule for every confirmation: silence or any "no" means cancel. */
+    /**
+     * One rule for every confirmation: silence or any "no" means cancel.
+     * The spoken answer and the on-screen Allow/Deny card race; the first answer decides.
+     */
     private fun confirmer(engine: AgentEngine): suspend (String) -> Boolean = { question ->
         FuryStateHolder.setPhase(FuryPhase.CONFIRMING)
         engine.speak(question)
-        val answer = listenOnce()
-        FuryPersona.isAffirmative(answer)
+        val cardAnswer = FuryStateHolder.pendingConfirmationAnswer()
+        if (cardAnswer == null) {
+            FuryPersona.isAffirmative(listenOnce())
+        } else {
+            coroutineScope {
+                val voice = async { FuryPersona.isAffirmative(listenOnce()) }
+                select {
+                    voice.onAwait { it }
+                    cardAnswer.onAwait { it }
+                }
+            }
+        }
     }
 
     /** One speech-recognition turn. Frees the recognizer if the caller is cancelled. */
@@ -313,6 +345,18 @@ class WakeWordService : Service() {
         }
     }
 
+    /** Wakes the screen for a few seconds so the orb and status can be seen. */
+    @Suppress("DEPRECATION")
+    private fun wakeScreen() {
+        val pm = getSystemService(PowerManager::class.java) ?: return
+        wakeLock?.let { if (it.isHeld) it.release() }
+        wakeLock = pm.newWakeLock(
+            PowerManager.FULL_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP or
+                PowerManager.ON_AFTER_RELEASE,
+            "furyai:wake"
+        ).also { it.acquire(5_000L) }
+    }
+
     private fun createNotificationChannel() {
         val channel = NotificationChannel(
             CHANNEL_ID,
@@ -322,23 +366,47 @@ class WakeWordService : Service() {
         getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
     }
 
-    private fun buildNotification(status: String): Notification =
-        NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("furyAi")
+    private fun buildNotification(status: String, listening: Boolean = false): Notification {
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setContentTitle(if (listening) "Fury is listening" else "furyAi")
             .setContentText(status)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setOngoing(true)
-            .build()
+        if (listening) {
+            val stopIntent = PendingIntent.getService(
+                this,
+                0,
+                Intent(this, WakeWordService::class.java).setAction(ACTION_STOP),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+            builder.addAction(
+                android.R.drawable.ic_menu_close_clear_cancel,
+                "Stop",
+                stopIntent
+            )
+        }
+        return builder.build()
+    }
 
     private fun updateNotification(status: String) {
         getSystemService(NotificationManager::class.java)
             .notify(NOTIF_ID, buildNotification(status))
     }
 
+    /** Shown while a spoken command is being captured, with a Stop action. */
+    private fun updateListeningNotification() {
+        getSystemService(NotificationManager::class.java)
+            .notify(NOTIF_ID, buildNotification("Listening, boss...", listening = true))
+    }
+
     override fun onDestroy() {
         // Cancel the loop only. Porcupine is freed in the loop's own finally block.
         listenJob?.cancel()
         agent?.shutdown()
+        edgeOrb?.hide()
+        edgeOrb = null
+        wakeLock?.let { if (it.isHeld) it.release() }
+        wakeLock = null
         scope.cancel()
         FuryStateHolder.setArmed(false)
         super.onDestroy()
