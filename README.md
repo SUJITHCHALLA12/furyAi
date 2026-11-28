@@ -25,6 +25,23 @@ Run the JVM safety, action-parser, and persona checks with:
 ./gradlew :app:testDebugUnitTest
 ```
 
+## Release signing
+
+Release builds use a stable signing key. Keep the same key and `applicationId`
+(`com.fury.agent`) for every update, and increase `versionCode` for each
+release. Android preserves app-private data when a signed update is installed
+over the existing app; uninstalling first can erase it.
+
+The release key is stored outside the repository at
+`%USERPROFILE%\.android\keystores\fury-release.jks`. Signing credentials are
+stored as Windows user environment variables and are read by Gradle; never
+commit the key or credentials. Back up the keystore and credentials securely
+outside this computer. Losing the key prevents future in-place updates signed
+with it. Signing does not replace app-data backup or migration.
+
+After restarting Android Studio so it can read the signing environment, build
+a signed release with `:app:assembleRelease`.
+
 ## First run
 
 1. Open Setup and enter the Gemini API key. The optional Picovoice AccessKey and
