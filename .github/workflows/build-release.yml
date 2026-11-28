@@ -24,6 +24,10 @@ jobs:
       - name: Decode signing keystore
         run: echo "${{ secrets.KEYSTORE_BASE64 }}" | tr -d '[:space:]' | base64 -d > "$RUNNER_TEMP/fury-release.keystore"
 
+      - name: Run unit tests
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:testDebugUnitTest --stacktrace
       - name: Build signed release APK
         env:
           KEYSTORE_FILE: ${{ runner.temp }}/fury-release.keystore
@@ -45,6 +49,6 @@ jobs:
           body: |
             Fury (furyAi) - standalone Android autopilot.
             Install furyai.apk on Android 10+ (minSdk 29).
-            Signed release build from the main branch, published automatically by CI. Updates install over previous versions without losing app data.
+            Signed release build from the main branch, published automatically by CI. Updates install over previous versions.
           files: furyai.apk
           make_latest: true
