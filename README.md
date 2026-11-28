@@ -46,6 +46,6 @@ Allow/Deny control capsule yet; sensitive actions use the voice confirmation
 flow. The blocked package list is incomplete.
 
 The project has compiled with the included Gradle 8.7 wrapper. Android 10
-MediaProjection, MIUI behavior, and the Redmi 9i have not yet been verified on a
-physical device. Do not use this build for passwords, OTPs, PINs, card details,
+MediaProjection and MIUI behavior have not yet been verified on a physical
+device. Do not use this build for passwords, OTPs, PINs, card details,
 payments, or other high-risk tasks.
