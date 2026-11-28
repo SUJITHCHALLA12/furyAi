@@ -1,9 +1,9 @@
 # Fury
 
-Fury is an early Android voice assistant that can inspect and operate apps through
-an Accessibility Service. The current UI has **Fury Core**, **Activity**, and
-**Setup** screens. It can accept a typed command or wake-word/voice command and
-uses Gemini 2.5 Flash for action planning.
+Fury is a standalone Android autopilot that operates your phone from a plain-language command - no PC, no ADB, everything runs on the device itself.
+It sees the screen through MediaProjection capture, acts through an Accessibility Service, and plans each step with Gemini 2.5 Flash, taking typed commands or hands-free wake-word control.
+Deterministic safety gates guard every action: banking and authenticator apps are hard-blocked, sensitive actions ask for approval first, and logins, CAPTCHAs and password fields hand control straight back to you.
+Built for Android 10 and above (application ID com.fury.agent), with Fury Core, Activity and Setup screens and a live activity log of everything it does.
 
 ## Build
 
