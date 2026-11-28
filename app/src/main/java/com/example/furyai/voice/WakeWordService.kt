@@ -18,11 +18,27 @@ import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import com.example.furyai.agent.AgentEngine
 import com.example.furyai.agent.FuryPersona
-import kotlinx.coroutines.*
+import com.example.furyai.data.FuryPhase
+import com.example.furyai.data.FuryPrefs
+import com.example.furyai.data.FuryStateHolder
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
 
 class WakeWordService : Service() {
@@ -30,18 +46,30 @@ class WakeWordService : Service() {
     companion object {
         const val ACTION_START = "com.example.furyai.START_FURY"
         const val ACTION_MANUAL_WAKE = "com.example.furyai.MANUAL_WAKE_FURY"
-
-        const val EXTRA_PORCUPINE_KEY = "porcupine_key"
-        const val EXTRA_GEMINI_KEY = "gemini_key"
+        const val ACTION_TEXT_COMMAND = "com.example.furyai.TEXT_COMMAND"
+        const val EXTRA_COMMAND_TEXT = "command_text"
         const val FURY_PPN_ASSET = "fury_android.ppn"
 
+        private const val TAG = "WakeWordService"
         private const val CHANNEL_ID = "furyai_voice_channel"
         private const val NOTIF_ID = 1001
+        private const val STANDBY = "furyAi standing by, boss..."
     }
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    /** What woke the loop: the wake word, the manual button, or a typed command. */
+    private sealed interface Trigger {
+        data object Wake : Trigger
+        data class Text(val command: String) : Trigger
+    }
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val prefs by lazy { FuryPrefs(this) }
+
+    // Typed commands go through this queue so the loop is the only thing using the mic and agent.
+    private val textQueue = Channel<String>(Channel.UNLIMITED)
+
     private var listenJob: Job? = null
-    private var porcupine: Porcupine? = null
     private var agent: AgentEngine? = null
 
     @Volatile
@@ -54,26 +82,23 @@ class WakeWordService : Service() {
         ServiceCompat.startForeground(
             this,
             NOTIF_ID,
-            buildNotification("furyAi standing by, boss..."),
+            buildNotification(STANDBY),
             ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
         )
 
-        if (intent?.action == ACTION_MANUAL_WAKE) {
-            manualWakeRequested = true
-            return START_STICKY
+        when (intent?.action) {
+            ACTION_MANUAL_WAKE -> manualWakeRequested = true
+            ACTION_TEXT_COMMAND -> intent?.getStringExtra(EXTRA_COMMAND_TEXT)
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+                ?.let { textQueue.trySend(it) }
         }
 
-        val porcupineKey = intent?.getStringExtra(EXTRA_PORCUPINE_KEY).orEmpty()
-        val geminiKey = intent?.getStringExtra(EXTRA_GEMINI_KEY).orEmpty()
-
-        if (agent == null) {
-            agent = AgentEngine(this, geminiKey)
-        }
-
+        // Start the loop on any action, so a sticky restart or a button tap works even if it was stopped.
         if (listenJob == null) {
-            listenJob = scope.launch {
-                runFuryLoop(porcupineKey)
-            }
+            val engine = agent ?: AgentEngine(this, prefs).also { agent = it }
+            FuryStateHolder.setArmed(true)
+            listenJob = scope.launch { runFuryLoop(engine) }
         }
         return START_STICKY
     }
@@ -84,125 +109,177 @@ class WakeWordService : Service() {
         false
     }
 
-    @SuppressLint("MissingPermission")
-    private suspend fun runFuryLoop(porcupineKey: String) {
-        val currentAgent = agent ?: return
-
-        if (porcupineKey.isNotBlank() && hasFuryAsset()) {
-            porcupine = Porcupine.Builder()
-                .setAccessKey(porcupineKey)
+    /** Returns null when the wake model or key is missing or rejected. Never throws. */
+    private fun createPorcupine(accessKey: String): Porcupine? {
+        if (accessKey.isBlank() || !hasFuryAsset()) return null
+        return try {
+            Porcupine.Builder()
+                .setAccessKey(accessKey)
                 .setKeywordPath(FURY_PPN_ASSET)
                 .setSensitivity(0.65f)
                 .build(applicationContext)
-        } else {
-            currentAgent.speak(
-                "Boss, add fury_android.ppn and your Picovoice key for hands-free wake, or tap Wake Fury Now."
-            )
-        }
-
-        while (currentCoroutineContext().isActive) {
-            val engine = porcupine
-            if (engine != null) {
-                val frameLength = engine.frameLength
-                val sampleRate = engine.sampleRate
-                val minBuf = AudioRecord.getMinBufferSize(
-                    sampleRate,
-                    AudioFormat.CHANNEL_IN_MONO,
-                    AudioFormat.ENCODING_PCM_16BIT
-                )
-
-                val recorder = AudioRecord(
-                    MediaRecorder.AudioSource.VOICE_RECOGNITION,
-                    sampleRate,
-                    AudioFormat.CHANNEL_IN_MONO,
-                    AudioFormat.ENCODING_PCM_16BIT,
-                    maxOf(minBuf, frameLength * 2)
-                )
-                val pcmBuffer = ShortArray(frameLength)
-                recorder.startRecording()
-
-                var woke = false
-                while (currentCoroutineContext().isActive && !woke) {
-                    if (manualWakeRequested) {
-                        manualWakeRequested = false
-                        woke = true
-                        break
-                    }
-                    val read = recorder.read(pcmBuffer, 0, frameLength)
-                    if (read == frameLength && engine.process(pcmBuffer) >= 0) {
-                        woke = true
-                    }
-                }
-
-                recorder.stop()
-                recorder.release()
-
-                if (!woke) break
-            } else {
-                while (currentCoroutineContext().isActive && !manualWakeRequested) {
-                    delay(150)
-                }
-                if (!currentCoroutineContext().isActive) break
-                manualWakeRequested = false
-            }
-
-            handleWakeInteraction(currentAgent)
-            updateNotification("furyAi standing by, boss...")
+        } catch (e: Exception) {
+            Log.e(TAG, "Porcupine failed to start. Check the AccessKey and the .ppn file.", e)
+            null
         }
     }
 
-    private suspend fun handleWakeInteraction(currentAgent: AgentEngine) {
-        updateNotification("Fury awake — listening, sir...")
-        currentAgent.speak(FuryPersona.WAKE_REPLY)
+    private suspend fun runFuryLoop(engine: AgentEngine) {
+        val wake = createPorcupine(prefs.porcupineKey)
+        try {
+            if (wake == null) {
+                FuryStateHolder.setPhase(FuryPhase.ERROR)
+                FuryStateHolder.addLog("ERROR", "Wake word offline", "Check the Picovoice key and fury_android.ppn")
+                engine.speak(
+                    "Boss, I couldn't start the Fury wake word. Check the Picovoice key and " +
+                        "fury_android.ppn, or use the Wake Fury button."
+                )
+            }
+            FuryStateHolder.setPhase(FuryPhase.LISTENING_WAKE)
 
-        val command = listenOneUtterance()
+            while (currentCoroutineContext().isActive) {
+                val trigger = waitForTrigger(wake) ?: break
+                when (trigger) {
+                    Trigger.Wake -> handleWakeInteraction(engine)
+                    is Trigger.Text -> {
+                        FuryStateHolder.addLog("USER", "Typed command", trigger.command)
+                        runCommand(engine, trigger.command)
+                    }
+                }
+                if (currentCoroutineContext().isActive) {
+                    FuryStateHolder.setPhase(FuryPhase.LISTENING_WAKE)
+                    updateNotification(STANDBY)
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Wake loop stopped", e)
+            FuryStateHolder.setPhase(FuryPhase.ERROR)
+            FuryStateHolder.addLog("ERROR", "Listening stopped", e.message.orEmpty())
+            updateNotification("furyAi stopped. Reopen the app to restart me, boss.")
+        } finally {
+            // Runs only after the audio loop has returned, so Porcupine is never used after delete.
+            wake?.delete()
+        }
+    }
+
+    /** Waits for the wake word, a manual wake, or a typed command. Returns null when cancelled. */
+    private suspend fun waitForTrigger(wake: Porcupine?): Trigger? =
+        if (wake != null) waitWithWakeWord(wake) else waitWithoutWakeWord()
+
+    @SuppressLint("MissingPermission")
+    private suspend fun waitWithWakeWord(wake: Porcupine): Trigger? = withContext(Dispatchers.IO) {
+        val frameLength = wake.frameLength
+        val minBuf = AudioRecord.getMinBufferSize(
+            wake.sampleRate,
+            AudioFormat.CHANNEL_IN_MONO,
+            AudioFormat.ENCODING_PCM_16BIT
+        )
+        val recorder = AudioRecord(
+            MediaRecorder.AudioSource.VOICE_RECOGNITION,
+            wake.sampleRate,
+            AudioFormat.CHANNEL_IN_MONO,
+            AudioFormat.ENCODING_PCM_16BIT,
+            maxOf(minBuf, frameLength * 2)
+        )
+        check(recorder.state == AudioRecord.STATE_INITIALIZED) { "Microphone unavailable" }
+
+        val pcm = ShortArray(frameLength)
+        try {
+            recorder.startRecording()
+            while (isActive) {
+                pollManualOrText()?.let { return@withContext it }
+                val read = recorder.read(pcm, 0, frameLength)
+                if (read == frameLength && wake.process(pcm) >= 0) return@withContext Trigger.Wake
+            }
+            null
+        } finally {
+            runCatching { recorder.stop() }
+            recorder.release()
+        }
+    }
+
+    private suspend fun waitWithoutWakeWord(): Trigger? {
+        while (currentCoroutineContext().isActive) {
+            pollManualOrText()?.let { return it }
+            delay(100)
+        }
+        return null
+    }
+
+    private fun pollManualOrText(): Trigger? {
+        if (manualWakeRequested) {
+            manualWakeRequested = false
+            return Trigger.Wake
+        }
+        return textQueue.tryReceive().getOrNull()?.let { Trigger.Text(it) }
+    }
+
+    private suspend fun handleWakeInteraction(engine: AgentEngine) {
+        FuryStateHolder.addLog("WAKE", "Fury woke", "Wake word or manual wake")
+        FuryStateHolder.setPhase(FuryPhase.AWAKE)
+        updateNotification("Fury awake, listening, boss...")
+        engine.speak(FuryPersona.WAKE_REPLY)
+
+        val command = listenOnce()
         if (command.isNullOrBlank()) {
-            currentAgent.speak("Sorry boss, I didn't catch that.")
+            FuryStateHolder.addLog("ERROR", "Heard nothing")
+            engine.speak("Sorry boss, I didn't catch that.")
             return
         }
+        FuryStateHolder.addLog("USER", "Heard", command)
 
-        updateNotification("Executing: $command")
-        val ranTask = currentAgent.handleUtterance(
-            utterance = command,
-            askUserConfirmation = { question ->
-                currentAgent.speak(question)
-                val reply = listenOneUtterance()?.lowercase().orEmpty()
-                reply.contains("yes") ||
-                    reply.contains("yeah") ||
-                    reply.contains("sure") ||
-                    reply.contains("confirm") ||
-                    reply.contains("go ahead") ||
-                    reply.contains("do it")
-            }
-        )
+        val ranTask = runCommand(engine, command)
+        if (!ranTask || !prefs.followUpGratitudeWindow) return
 
-        if (ranTask) {
-            updateNotification("Listening for thanks or follow-up...")
-            val followUp = listenOneUtterance()
-            if (!followUp.isNullOrBlank()) {
-                if (FuryPersona.isPureGratitude(followUp)) {
-                    currentAgent.speak(FuryPersona.GRATITUDE_REPLY)
-                } else {
-                    currentAgent.handleUtterance(
-                        utterance = followUp,
-                        askUserConfirmation = { question ->
-                            currentAgent.speak(question)
-                            val reply = listenOneUtterance()?.lowercase().orEmpty()
-                            reply.contains("yes") || reply.contains("go ahead") || reply.contains("do it")
-                        }
-                    )
-                }
-            }
+        updateNotification("Listening for a thank you or follow-up...")
+        val followUp = listenOnce()
+        if (followUp.isNullOrBlank()) return
+        FuryStateHolder.addLog("USER", "Follow-up", followUp)
+
+        if (FuryPersona.isPureGratitude(followUp)) {
+            engine.speak(FuryPersona.GRATITUDE_REPLY)
+        } else {
+            runCommand(engine, followUp)
         }
     }
 
-    private suspend fun listenOneUtterance(): String? = suspendCancellableCoroutine { cont ->
-        Handler(Looper.getMainLooper()).post {
-            val recognizer = SpeechRecognizer.createSpeechRecognizer(applicationContext)
-            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
+    /** Runs one command through the agent. Returns false when it was only thanks. */
+    private suspend fun runCommand(engine: AgentEngine, command: String): Boolean {
+        FuryStateHolder.setCurrentGoal(command)
+        updateNotification("Executing: $command")
+        return try {
+            engine.handleUtterance(command, confirmer(engine))
+        } finally {
+            FuryStateHolder.setCurrentGoal("")
+        }
+    }
+
+    /** One rule for every confirmation: silence or any "no" means cancel. */
+    private fun confirmer(engine: AgentEngine): suspend (String) -> Boolean = { question ->
+        FuryStateHolder.setPhase(FuryPhase.CONFIRMING)
+        engine.speak(question)
+        val answer = listenOnce()
+        FuryStateHolder.addLog("USER", "Confirmation reply", answer.orEmpty())
+        FuryPersona.isAffirmative(answer)
+    }
+
+    /** One speech-recognition turn. Frees the recognizer if the caller is cancelled. */
+    private suspend fun listenOnce(): String? = suspendCancellableCoroutine { cont ->
+        mainHandler.post {
+            if (!cont.isActive) return@post
+            if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+                cont.resume(null)
+                return@post
+            }
+
+            val recognizer = SpeechRecognizer.createSpeechRecognizer(this)
+            cont.invokeOnCancellation {
+                mainHandler.post {
+                    recognizer.cancel()
+                    recognizer.destroy()
+                }
             }
 
             recognizer.setRecognitionListener(object : RecognitionListener {
@@ -228,6 +305,11 @@ class WakeWordService : Service() {
                 override fun onEvent(eventType: Int, params: Bundle?) {}
             })
 
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
+            }
             recognizer.startListening(intent)
         }
     }
@@ -255,10 +337,11 @@ class WakeWordService : Service() {
     }
 
     override fun onDestroy() {
+        // Cancel the loop only. Porcupine is freed in the loop's own finally block.
         listenJob?.cancel()
-        porcupine?.delete()
         agent?.shutdown()
         scope.cancel()
+        FuryStateHolder.setArmed(false)
         super.onDestroy()
     }
 }

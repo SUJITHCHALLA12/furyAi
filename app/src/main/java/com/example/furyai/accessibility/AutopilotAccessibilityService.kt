@@ -39,12 +39,18 @@ class AutopilotAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         instance = null
-        currentNodes.clear()
+        releaseNodes()
         super.onDestroy()
     }
 
-    fun dumpScreenState(): String {
+    @Suppress("DEPRECATION")
+    private fun releaseNodes() {
+        currentNodes.forEach { it.recycle() }
         currentNodes.clear()
+    }
+
+    fun dumpScreenState(): String {
+        releaseNodes()
         val root = rootInActiveWindow ?: return "NO_ACTIVE_WINDOW"
         val sb = StringBuilder()
         sb.appendLine("Current Package: ${root.packageName ?: "unknown"}")
@@ -81,6 +87,11 @@ class AutopilotAccessibilityService : AccessibilityService() {
 
         traverse(root)
         return sb.toString()
+    }
+
+    fun labelOf(index: Int): String {
+        val node = currentNodes.getOrNull(index) ?: return ""
+        return (node.text?.toString() ?: node.contentDescription?.toString()).orEmpty().trim()
     }
 
     fun clickElement(index: Int): Boolean {
@@ -167,8 +178,8 @@ class AutopilotAccessibilityService : AccessibilityService() {
         takeScreenshot(
             Display.DEFAULT_DISPLAY,
             mainExecutor,
-            object : TakeScreenshotCallback {
-                override fun onSuccess(screenshot: ScreenshotResult) {
+            object : AccessibilityService.TakeScreenshotCallback {
+                override fun onSuccess(screenshot: AccessibilityService.ScreenshotResult) {
                     val hwBuffer = screenshot.hardwareBuffer
                     val hwBitmap = Bitmap.wrapHardwareBuffer(hwBuffer, screenshot.colorSpace)
                     hwBuffer.close()

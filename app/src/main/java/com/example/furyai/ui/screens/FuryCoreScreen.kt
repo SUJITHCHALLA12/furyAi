@@ -1,0 +1,326 @@
+package com.example.furyai.ui.screens
+
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.example.furyai.data.FuryPhase
+import com.example.furyai.data.FuryUiState
+import com.example.furyai.ui.theme.FuryColors
+
+@Composable
+fun FuryCoreScreen(
+    uiState: FuryUiState,
+    hasMicPermission: Boolean,
+    hasAccessibility: Boolean,
+    hasWakeModel: Boolean,
+    hasKeys: Boolean,
+    onToggleArm: () -> Unit,
+    onManualWake: () -> Unit,
+    onSendTextCommand: (String) -> Unit,
+    onOpenSettings: () -> Unit
+) {
+    var quickCommand by remember { mutableStateOf("") }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(FuryColors.Background)
+            .verticalScroll(rememberScrollState())
+            .padding(20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(18.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column {
+                Text(
+                    text = "furyAi",
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = FuryColors.TextPrimary
+                )
+                Text(
+                    text = "Voice Autopilot • Wake word \"Fury\"",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = FuryColors.TextMuted
+                )
+            }
+            PhaseBadge(phase = uiState.phase)
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            ReadinessChip("Mic", hasMicPermission, Modifier.weight(1f), onOpenSettings)
+            ReadinessChip("Control", hasAccessibility, Modifier.weight(1f), onOpenSettings)
+            ReadinessChip("Fury.ppn", hasWakeModel, Modifier.weight(1f), onOpenSettings)
+            ReadinessChip("Keys", hasKeys, Modifier.weight(1f), onOpenSettings)
+        }
+
+        Box(
+            modifier = Modifier
+                .padding(vertical = 8.dp)
+                .size(210.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            FuryCoreOrb(phase = uiState.phase)
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(
+                    imageVector = when (uiState.phase) {
+                        FuryPhase.EXECUTING -> Icons.Rounded.Bolt
+                        FuryPhase.AWAKE, FuryPhase.LISTENING_WAKE -> Icons.Rounded.GraphicEq
+                        FuryPhase.CONFIRMING -> Icons.Rounded.VerifiedUser
+                        else -> Icons.Rounded.Mic
+                    },
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(38.dp)
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = if (uiState.isArmed) "FURY" else "OFFLINE",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = Color.White
+                )
+            }
+        }
+
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp),
+            color = FuryColors.Surface,
+            border = BorderStroke(1.dp, FuryColors.Border)
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (uiState.currentGoal.isNotBlank()) {
+                    Text(
+                        text = "ACTIVE GOAL",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = FuryColors.Amber
+                    )
+                    Text(
+                        text = uiState.currentGoal,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = FuryColors.TextPrimary
+                    )
+                    HorizontalDivider(color = FuryColors.Border)
+                }
+                Text(
+                    text = "FURY SAYS",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = FuryColors.Crimson
+                )
+                Text(
+                    text = "\"${uiState.lastSpoken}\"",
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium,
+                    color = FuryColors.TextPrimary
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Button(
+                onClick = onToggleArm,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(54.dp),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (uiState.isArmed) FuryColors.SurfaceElevated else FuryColors.Crimson
+                )
+            ) {
+                Icon(
+                    imageVector = if (uiState.isArmed) Icons.Rounded.PowerSettingsNew else Icons.Rounded.PlayArrow,
+                    contentDescription = null
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(if (uiState.isArmed) "Disarm" else "Arm furyAi", fontWeight = FontWeight.SemiBold)
+            }
+
+            OutlinedButton(
+                onClick = onManualWake,
+                enabled = uiState.isArmed,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(54.dp),
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(
+                    1.dp,
+                    if (uiState.isArmed) FuryColors.Amber else FuryColors.Border
+                )
+            ) {
+                Icon(Icons.Rounded.RecordVoiceOver, contentDescription = null, tint = FuryColors.Amber)
+                Spacer(Modifier.width(8.dp))
+                Text("Wake Fury", color = FuryColors.TextPrimary)
+            }
+        }
+
+        OutlinedTextField(
+            value = quickCommand,
+            onValueChange = { quickCommand = it },
+            modifier = Modifier.fillMaxWidth(),
+            placeholder = { Text("Instruct Fury or say \"Thanks\"...", color = FuryColors.TextMuted) },
+            singleLine = true,
+            shape = RoundedCornerShape(14.dp),
+            trailingIcon = {
+                IconButton(
+                    enabled = quickCommand.isNotBlank() && uiState.isArmed,
+                    onClick = {
+                        onSendTextCommand(quickCommand.trim())
+                        quickCommand = ""
+                    }
+                ) {
+                    Icon(
+                        Icons.AutoMirrored.Rounded.Send,
+                        contentDescription = "Send command",
+                        tint = if (quickCommand.isNotBlank() && uiState.isArmed) {
+                            FuryColors.Crimson
+                        } else {
+                            FuryColors.TextMuted
+                        }
+                    )
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun FuryCoreOrb(phase: FuryPhase) {
+    val coreColor = when (phase) {
+        FuryPhase.DISARMED -> FuryColors.TextMuted
+        FuryPhase.LISTENING_WAKE -> FuryColors.Crimson
+        FuryPhase.AWAKE -> FuryColors.Amber
+        FuryPhase.SPEAKING -> FuryColors.Cyan
+        FuryPhase.EXECUTING -> FuryColors.Emerald
+        FuryPhase.CONFIRMING -> FuryColors.Amber
+        FuryPhase.ERROR -> FuryColors.Crimson
+    }
+
+    val transition = rememberInfiniteTransition(label = "orb")
+    val pulse by transition.animateFloat(
+        initialValue = 0.78f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(
+                durationMillis = if (phase == FuryPhase.AWAKE || phase == FuryPhase.EXECUTING) 700 else 1800,
+                easing = FastOutSlowInEasing
+            ),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "pulse"
+    )
+
+    Canvas(modifier = Modifier.fillMaxSize()) {
+        val maxR = size.minDimension / 2f
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(coreColor.copy(alpha = 0.35f), Color.Transparent)
+            ),
+            radius = maxR * pulse
+        )
+        drawCircle(
+            color = coreColor.copy(alpha = 0.22f),
+            radius = maxR * 0.68f
+        )
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(coreColor, coreColor.copy(alpha = 0.65f))
+            ),
+            radius = maxR * 0.50f
+        )
+    }
+}
+
+@Composable
+private fun PhaseBadge(phase: FuryPhase) {
+    val dotColor = when (phase) {
+        FuryPhase.DISARMED -> FuryColors.TextMuted
+        FuryPhase.LISTENING_WAKE -> FuryColors.Emerald
+        FuryPhase.AWAKE, FuryPhase.CONFIRMING -> FuryColors.Amber
+        FuryPhase.EXECUTING, FuryPhase.SPEAKING -> FuryColors.Cyan
+        FuryPhase.ERROR -> FuryColors.Crimson
+    }
+
+    Surface(
+        shape = CircleShape,
+        color = FuryColors.SurfaceElevated,
+        border = BorderStroke(1.dp, FuryColors.Border)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(dotColor)
+            )
+            Text(
+                text = phase.label,
+                style = MaterialTheme.typography.labelSmall,
+                color = FuryColors.TextPrimary
+            )
+        }
+    }
+}
+
+@Composable
+private fun ReadinessChip(
+    label: String,
+    ready: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier,
+        shape = RoundedCornerShape(10.dp),
+        color = if (ready) FuryColors.Emerald.copy(alpha = 0.12f) else FuryColors.Surface,
+        border = BorderStroke(
+            1.dp,
+            if (ready) FuryColors.Emerald.copy(alpha = 0.5f) else FuryColors.Border
+        )
+    ) {
+        Text(
+            text = if (ready) "$label ✓" else label,
+            modifier = Modifier.padding(vertical = 8.dp),
+            textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (ready) FuryColors.Emerald else FuryColors.TextMuted
+        )
+    }
+}
