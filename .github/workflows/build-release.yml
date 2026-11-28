@@ -44,7 +44,7 @@ jobs:
           name: Fury - latest build
           body: |
             Fury (furyAi) - standalone Android autopilot.
-            Install furyai.apk on Android 10+ (built for the Redmi 9i, minSdk 29).
+            Install furyai.apk on Android 10+ (minSdk 29).
             Signed release build from the main branch, published automatically by CI. Updates install over previous versions without losing app data.
           files: furyai.apk
           make_latest: true
