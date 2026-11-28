@@ -10,11 +10,14 @@ import android.graphics.Bitmap
 import android.graphics.Path
 import android.graphics.Rect
 import android.os.Bundle
+import android.os.Build
 import android.util.Base64
 import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import kotlin.coroutines.resume
 
@@ -49,6 +52,7 @@ class AutopilotAccessibilityService : AccessibilityService() {
         currentNodes.clear()
     }
 
+    @Suppress("DEPRECATION")
     fun dumpScreenState(): String {
         releaseNodes()
         val root = rootInActiveWindow ?: return "NO_ACTIVE_WINDOW"
@@ -56,32 +60,38 @@ class AutopilotAccessibilityService : AccessibilityService() {
         sb.appendLine("Current Package: ${root.packageName ?: "unknown"}")
 
         fun traverse(node: AccessibilityNodeInfo?) {
-            if (node == null || !node.isVisibleToUser) return
+            if (node == null) return
+            try {
+                if (!node.isVisibleToUser) return
 
-            val text = node.text?.toString()?.trim().orEmpty()
-            val desc = node.contentDescription?.toString()?.trim().orEmpty()
-            val isInteractive = node.isClickable || node.isEditable || node.isScrollable
+                val text = node.text?.toString()?.trim().orEmpty()
+                val desc = node.contentDescription?.toString()?.trim().orEmpty()
+                val isInteractive = node.isClickable || node.isEditable || node.isScrollable
 
-            if (isInteractive || text.isNotEmpty() || desc.isNotEmpty()) {
-                val idx = currentNodes.size
-                currentNodes.add(node)
-                val rect = Rect().also { node.getBoundsInScreen(it) }
-                val role = node.className?.toString()?.substringAfterLast('.') ?: "View"
-                val flags = buildList {
-                    if (node.isClickable) add("click")
-                    if (node.isEditable) add("edit")
-                    if (node.isScrollable) add("scroll")
-                    if (node.isFocused) add("focused")
-                }.joinToString(",")
+                if (isInteractive || text.isNotEmpty() || desc.isNotEmpty()) {
+                    val idx = currentNodes.size
+                    currentNodes.add(AccessibilityNodeInfo.obtain(node))
+                    val rect = Rect().also { node.getBoundsInScreen(it) }
+                    val role = node.className?.toString()?.substringAfterLast('.') ?: "View"
+                    val flags = buildList {
+                        if (node.isClickable) add("click")
+                        if (node.isEditable) add("edit")
+                        if (node.isScrollable) add("scroll")
+                        if (node.isFocused) add("focused")
+                        if (node.isPassword) add("password")
+                    }.joinToString(",")
 
-                sb.appendLine(
-                    "[$idx] $role [$flags] text=\"$text\" desc=\"$desc\" " +
-                        "center=(${rect.centerX()},${rect.centerY()})"
-                )
-            }
+                    sb.appendLine(
+                        "[$idx] $role [$flags] text=\"$text\" desc=\"$desc\" " +
+                            "center=(${rect.centerX()},${rect.centerY()})"
+                    )
+                }
 
-            for (i in 0 until node.childCount) {
-                traverse(node.getChild(i))
+                for (i in 0 until node.childCount) {
+                    traverse(node.getChild(i))
+                }
+            } finally {
+                node.recycle()
             }
         }
 
@@ -89,19 +99,67 @@ class AutopilotAccessibilityService : AccessibilityService() {
         return sb.toString()
     }
 
+    @Suppress("DEPRECATION")
+    fun hasFocusedPasswordField(): Boolean {
+        val root = rootInActiveWindow ?: return false
+        fun containsFocusedPassword(node: AccessibilityNodeInfo?): Boolean {
+            if (node == null) return false
+            if (node.isFocused && node.isPassword) return true
+            for (index in 0 until node.childCount) {
+                val child = node.getChild(index) ?: continue
+                try {
+                    if (containsFocusedPassword(child)) return true
+                } finally {
+                    child.recycle()
+                }
+            }
+            return false
+        }
+        return try {
+            containsFocusedPassword(root)
+        } finally {
+            root.recycle()
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    fun activeAppPackage(): String? {
+        val activeWindows = windows ?: return null
+        try {
+            val appWindow = activeWindows.firstOrNull {
+                it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION && it.isActive
+            } ?: return null
+            val root = appWindow.root ?: return null
+            return try {
+                root.packageName?.toString()?.takeIf { it.isNotBlank() }
+            } finally {
+                root.recycle()
+            }
+        } finally {
+            activeWindows.forEach { it.recycle() }
+        }
+    }
+
     fun labelOf(index: Int): String {
         val node = currentNodes.getOrNull(index) ?: return ""
         return (node.text?.toString() ?: node.contentDescription?.toString()).orEmpty().trim()
     }
 
+    @Suppress("DEPRECATION")
     fun clickElement(index: Int): Boolean {
         val node = currentNodes.getOrNull(index) ?: return false
-        var target: AccessibilityNodeInfo? = node
+        var target: AccessibilityNodeInfo? = AccessibilityNodeInfo.obtain(node)
         while (target != null && !target.isClickable) {
-            target = target.parent
+            val parent = target.parent
+            target.recycle()
+            target = parent
         }
-        if (target != null && target.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
-            return true
+        if (target != null) {
+            try {
+                if (target.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
+            } finally {
+                target.recycle()
+            }
         }
         val rect = Rect().also { node.getBoundsInScreen(it) }
         return tapCoordinates(rect.centerX().toFloat(), rect.centerY().toFloat())
@@ -109,6 +167,8 @@ class AutopilotAccessibilityService : AccessibilityService() {
 
     fun typeIntoElement(index: Int, text: String): Boolean {
         val node = currentNodes.getOrNull(index) ?: return false
+        // Password entry is never automated, even if the model selected this node.
+        if (node.isPassword) return false
         node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
         node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
 
@@ -174,7 +234,12 @@ class AutopilotAccessibilityService : AccessibilityService() {
         return true
     }
 
-    suspend fun captureScreenshotBase64(): String? = suspendCancellableCoroutine { cont ->
+    suspend fun captureScreenshotBase64(): String? {
+        // Android 10 uses the explicitly granted MediaProjection path.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            return withContext(Dispatchers.IO) { ScreenCapture.captureJpegBase64() }
+        }
+        return suspendCancellableCoroutine { cont ->
         takeScreenshot(
             Display.DEFAULT_DISPLAY,
             mainExecutor,
@@ -211,5 +276,6 @@ class AutopilotAccessibilityService : AccessibilityService() {
                 }
             }
         )
+        }
     }
 }

@@ -119,7 +119,7 @@ class WakeWordService : Service() {
                 .setSensitivity(0.65f)
                 .build(applicationContext)
         } catch (e: Exception) {
-            Log.e(TAG, "Porcupine failed to start. Check the AccessKey and the .ppn file.", e)
+            Log.e(TAG, "Porcupine failed to start (${e.javaClass.simpleName})")
             null
         }
     }
@@ -142,7 +142,7 @@ class WakeWordService : Service() {
                 when (trigger) {
                     Trigger.Wake -> handleWakeInteraction(engine)
                     is Trigger.Text -> {
-                        FuryStateHolder.addLog("USER", "Typed command", trigger.command)
+                        FuryStateHolder.addLog("USER", "Task received")
                         runCommand(engine, trigger.command)
                     }
                 }
@@ -156,7 +156,7 @@ class WakeWordService : Service() {
         } catch (e: Exception) {
             Log.e(TAG, "Wake loop stopped", e)
             FuryStateHolder.setPhase(FuryPhase.ERROR)
-            FuryStateHolder.addLog("ERROR", "Listening stopped", e.message.orEmpty())
+            FuryStateHolder.addLog("ERROR", "Listening stopped")
             updateNotification("furyAi stopped. Reopen the app to restart me, boss.")
         } finally {
             // Runs only after the audio loop has returned, so Porcupine is never used after delete.
@@ -228,7 +228,7 @@ class WakeWordService : Service() {
             engine.speak("Sorry boss, I didn't catch that.")
             return
         }
-        FuryStateHolder.addLog("USER", "Heard", command)
+        FuryStateHolder.addLog("USER", "Voice request received")
 
         val ranTask = runCommand(engine, command)
         if (!ranTask || !prefs.followUpGratitudeWindow) return
@@ -236,7 +236,7 @@ class WakeWordService : Service() {
         updateNotification("Listening for a thank you or follow-up...")
         val followUp = listenOnce()
         if (followUp.isNullOrBlank()) return
-        FuryStateHolder.addLog("USER", "Follow-up", followUp)
+        FuryStateHolder.addLog("USER", "Follow-up received")
 
         if (FuryPersona.isPureGratitude(followUp)) {
             engine.speak(FuryPersona.GRATITUDE_REPLY)
@@ -261,7 +261,6 @@ class WakeWordService : Service() {
         FuryStateHolder.setPhase(FuryPhase.CONFIRMING)
         engine.speak(question)
         val answer = listenOnce()
-        FuryStateHolder.addLog("USER", "Confirmation reply", answer.orEmpty())
         FuryPersona.isAffirmative(answer)
     }
 

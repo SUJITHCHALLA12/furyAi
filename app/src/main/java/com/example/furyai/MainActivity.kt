@@ -5,8 +5,11 @@ import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.ComponentActivity
@@ -28,6 +31,8 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.example.furyai.accessibility.AutopilotAccessibilityService
+import com.example.furyai.accessibility.CaptureService
+import com.example.furyai.accessibility.ScreenCapture
 import com.example.furyai.data.FuryPrefs
 import com.example.furyai.data.FuryStateHolder
 import com.example.furyai.ui.screens.ActivityLogScreen
@@ -67,10 +72,10 @@ fun FuryAiApp() {
     var geminiKey by remember { mutableStateOf(prefs.geminiKey) }
     var speechRate by remember { mutableFloatStateOf(prefs.speechRate) }
     var followUpEnabled by remember { mutableStateOf(prefs.followUpGratitudeWindow) }
-    var safetyConfirmEnabled by remember { mutableStateOf(prefs.requireSafetyConfirm) }
 
     var hasMic by remember { mutableStateOf(false) }
     var hasAccessibility by remember { mutableStateOf(false) }
+    var hasScreenCapture by remember { mutableStateOf(false) }
     var isBatteryUnrestricted by remember { mutableStateOf(false) }
 
     val hasWakeModel = remember {
@@ -84,6 +89,7 @@ fun FuryAiApp() {
             Manifest.permission.RECORD_AUDIO
         ) == PackageManager.PERMISSION_GRANTED
         hasAccessibility = AutopilotAccessibilityService.instance != null
+        hasScreenCapture = ScreenCapture.isRunning
         val pm = context.getSystemService(PowerManager::class.java)
         isBatteryUnrestricted = pm.isIgnoringBatteryOptimizations(context.packageName)
     }
@@ -124,6 +130,22 @@ fun FuryAiApp() {
         }
     }
 
+    val captureLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val data = result.data
+        if (result.resultCode == android.app.Activity.RESULT_OK && data != null) {
+            val captureIntent = Intent(context, CaptureService::class.java).apply {
+                action = CaptureService.ACTION_START
+                putExtra(CaptureService.EXTRA_RESULT_CODE, result.resultCode)
+                putExtra(CaptureService.EXTRA_RESULT_DATA, data)
+            }
+            ContextCompat.startForegroundService(context, captureIntent)
+            Handler(Looper.getMainLooper()).postDelayed({ refreshSystemChecks() }, 700)
+        }
+        refreshSystemChecks()
+    }
+
     Scaffold(
         containerColor = FuryColors.Background,
         bottomBar = {
@@ -155,6 +177,7 @@ fun FuryAiApp() {
                     uiState = uiState,
                     hasMicPermission = hasMic,
                     hasAccessibility = hasAccessibility,
+                    hasCapture = hasScreenCapture,
                     hasWakeModel = hasWakeModel,
                     hasKeys = geminiKey.isNotBlank(),
                     onToggleArm = {
@@ -192,9 +215,9 @@ fun FuryAiApp() {
                     geminiKey = geminiKey,
                     speechRate = speechRate,
                     followUpEnabled = followUpEnabled,
-                    safetyConfirmEnabled = safetyConfirmEnabled,
                     hasMicPermission = hasMic,
                     hasAccessibility = hasAccessibility,
+                    hasScreenCapture = hasScreenCapture,
                     hasWakeModel = hasWakeModel,
                     isBatteryUnrestricted = isBatteryUnrestricted,
                     onSaveKeys = { p, g ->
@@ -211,13 +234,17 @@ fun FuryAiApp() {
                         followUpEnabled = it
                         prefs.followUpGratitudeWindow = it
                     },
-                    onSafetyConfirmToggle = {
-                        safetyConfirmEnabled = it
-                        prefs.requireSafetyConfirm = it
-                    },
                     onRequestMic = { permissionLauncher.launch(perms) },
                     onOpenAccessibility = {
                         context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                    },
+                    onRequestScreenCapture = {
+                        val manager = context.getSystemService(MediaProjectionManager::class.java)
+                        captureLauncher.launch(manager.createScreenCaptureIntent())
+                    },
+                    onStopScreenCapture = {
+                        context.stopService(Intent(context, CaptureService::class.java))
+                        hasScreenCapture = false
                     },
                     onRequestBatteryExemption = {
                         context.startActivity(

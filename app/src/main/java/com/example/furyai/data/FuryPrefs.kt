@@ -22,7 +22,4 @@ class FuryPrefs(context: Context) {
         get() = prefs.getBoolean("followup_window", true)
         set(value) = prefs.edit().putBoolean("followup_window", value).apply()
 
-    var requireSafetyConfirm: Boolean
-        get() = prefs.getBoolean("safety_confirm", true)
-        set(value) = prefs.edit().putBoolean("safety_confirm", value).apply()
 }

@@ -31,6 +31,7 @@ fun FuryCoreScreen(
     uiState: FuryUiState,
     hasMicPermission: Boolean,
     hasAccessibility: Boolean,
+    hasCapture: Boolean,
     hasWakeModel: Boolean,
     hasKeys: Boolean,
     onToggleArm: () -> Unit,
@@ -76,6 +77,7 @@ fun FuryCoreScreen(
         ) {
             ReadinessChip("Mic", hasMicPermission, Modifier.weight(1f), onOpenSettings)
             ReadinessChip("Control", hasAccessibility, Modifier.weight(1f), onOpenSettings)
+            ReadinessChip("Capture", hasCapture, Modifier.weight(1f), onOpenSettings)
             ReadinessChip("Fury.ppn", hasWakeModel, Modifier.weight(1f), onOpenSettings)
             ReadinessChip("Keys", hasKeys, Modifier.weight(1f), onOpenSettings)
         }

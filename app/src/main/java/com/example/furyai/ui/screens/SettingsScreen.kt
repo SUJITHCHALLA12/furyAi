@@ -25,17 +25,18 @@ fun SettingsScreen(
     geminiKey: String,
     speechRate: Float,
     followUpEnabled: Boolean,
-    safetyConfirmEnabled: Boolean,
     hasMicPermission: Boolean,
     hasAccessibility: Boolean,
+    hasScreenCapture: Boolean,
     hasWakeModel: Boolean,
     isBatteryUnrestricted: Boolean,
     onSaveKeys: (String, String) -> Unit,
     onSpeechRateChange: (Float) -> Unit,
     onFollowUpToggle: (Boolean) -> Unit,
-    onSafetyConfirmToggle: (Boolean) -> Unit,
     onRequestMic: () -> Unit,
     onOpenAccessibility: () -> Unit,
+    onRequestScreenCapture: () -> Unit,
+    onStopScreenCapture: () -> Unit,
     onRequestBatteryExemption: () -> Unit
 ) {
     var picovoiceInput by remember(porcupineKey) { mutableStateOf(porcupineKey) }
@@ -115,6 +116,16 @@ fun SettingsScreen(
             )
             HorizontalDivider(color = FuryColors.Border)
             PermissionRow(
+                title = "Screen capture",
+                subtitle = "Required to inspect the screen. Android shows its own consent prompt.",
+                granted = hasScreenCapture,
+                buttonLabel = "Allow",
+                onAction = onRequestScreenCapture,
+                grantedActionLabel = "Stop",
+                onGrantedAction = onStopScreenCapture
+            )
+            HorizontalDivider(color = FuryColors.Border)
+            PermissionRow(
                 title = "Unrestricted Battery",
                 subtitle = "Prevents Doze from pausing wake-word listening",
                 granted = isBatteryUnrestricted,
@@ -152,11 +163,10 @@ fun SettingsScreen(
                 onCheckedChange = onFollowUpToggle
             )
 
-            SwitchRow(
-                title = "Confirm sensitive actions",
-                subtitle = "Ask voice permission before sending messages, calls, or payments",
-                checked = safetyConfirmEnabled,
-                onCheckedChange = onSafetyConfirmToggle
+            Text(
+                text = "Safety checks are always on. Sensitive screens hand control back to you, and sensitive actions require approval.",
+                style = MaterialTheme.typography.bodySmall,
+                color = FuryColors.TextMuted
             )
         }
     }
@@ -191,7 +201,9 @@ private fun PermissionRow(
     subtitle: String,
     granted: Boolean,
     buttonLabel: String,
-    onAction: () -> Unit
+    onAction: () -> Unit,
+    grantedActionLabel: String? = null,
+    onGrantedAction: () -> Unit = {}
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -203,7 +215,13 @@ private fun PermissionRow(
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = FuryColors.TextMuted)
         }
         if (granted) {
-            Text("Ready ✓", style = MaterialTheme.typography.labelMedium, color = FuryColors.Emerald)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Ready ✓", style = MaterialTheme.typography.labelMedium, color = FuryColors.Emerald)
+                if (grantedActionLabel != null) {
+                    Spacer(Modifier.width(8.dp))
+                    OutlinedButton(onClick = onGrantedAction) { Text(grantedActionLabel) }
+                }
+            }
         } else {
             OutlinedButton(onClick = onAction) { Text(buttonLabel) }
         }
