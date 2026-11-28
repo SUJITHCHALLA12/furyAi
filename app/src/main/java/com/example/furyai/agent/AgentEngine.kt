@@ -18,7 +18,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Call
@@ -64,8 +63,6 @@ class AgentEngine(
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(45, TimeUnit.SECONDS)
         .build()
-
-    private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
 
     private val pending = ConcurrentHashMap<String, CompletableDeferred<Unit>>()
     private val ttsReady = CompletableDeferred<Boolean>()
@@ -283,7 +280,7 @@ class AgentEngine(
                 "tap_xy" -> {
                     if (decision.x != null && decision.y != null) {
                         withContext(Dispatchers.Main) {
-                            service.tapCoordinates(decision.x, decision.y)
+                            service.tapRelativeCoordinates(decision.x, decision.y)
                         }
                     }
                 }
@@ -359,12 +356,7 @@ class AgentEngine(
                             .getJSONArray("parts")
                             .getJSONObject(0)
                             .getString("text")
-                        val clean = text.trim()
-                            .removePrefix("```json")
-                            .removePrefix("```")
-                            .removeSuffix("```")
-                            .trim()
-                        json.decodeFromString<AgentAction>(clean)
+                        AgentActionParser.parse(text)
                     }
                 }.onFailure { Log.e(TAG, "Planner response rejected (${it.javaClass.simpleName})") }
                     .getOrNull()
@@ -387,7 +379,8 @@ class AgentEngine(
 
         OUTPUT
         Reply with ONLY one JSON object, no markdown:
-        {"thought":"short reasoning","action":"open_app|click|type|tap_xy|scroll|back|home|wait|confirm|takeover|done|fail","elementId":0,"text":"app name or text to type","x":0.0,"y":0.0,"direction":"up|down|left|right","message":"spoken line for confirm, done or fail","needs_confirm":false}
+        {"thought":"short reasoning","action":"open_app|click|type|tap_xy|scroll|back|home|wait|confirm|takeover|done|fail","elementId":0,"text":"app name or text to type","x":0,"y":0,"direction":"up|down|left|right","message":"spoken line for confirm, done or fail","needs_confirm":false}
+        x and y coordinates use the full screen from 0 to 1000.
         elementId must be an integer index taken from the node list.
 
         USER GOAL: $goal

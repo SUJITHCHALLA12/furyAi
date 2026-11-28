@@ -19,6 +19,12 @@ From the project root:
 On Windows, use `gradlew.bat :app:assembleDebug`. The APK is written to
 `app/build/outputs/apk/debug/app-debug.apk`.
 
+Run the JVM safety, action-parser, and persona checks with:
+
+```shell
+./gradlew :app:testDebugUnitTest
+```
+
 ## First run
 
 1. Open Setup and enter the Gemini API key. The optional Picovoice AccessKey and

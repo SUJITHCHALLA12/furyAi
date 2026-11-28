@@ -194,6 +194,17 @@ class AutopilotAccessibilityService : AccessibilityService() {
         )
     }
 
+    fun tapRelativeCoordinates(x: Float, y: Float): Boolean {
+        if (ScreenCapture.displayWidth <= 0 || ScreenCapture.displayHeight <= 0) {
+            ScreenCapture.updateDisplaySize(this)
+        }
+        val maxX = (ScreenCapture.displayWidth - 1).coerceAtLeast(0)
+        val maxY = (ScreenCapture.displayHeight - 1).coerceAtLeast(0)
+        val pixelX = maxX * x.coerceIn(0f, 1000f) / 1000f
+        val pixelY = maxY * y.coerceIn(0f, 1000f) / 1000f
+        return tapCoordinates(pixelX, pixelY)
+    }
+
     fun scroll(direction: String): Boolean {
         val dm = resources.displayMetrics
         val cx = dm.widthPixels / 2f

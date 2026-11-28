@@ -39,3 +39,24 @@ The current app uses a three-tab Jetpack Compose layout. All screens observe
   safety-rules screen, or floating Allow/Deny/Resume/Stop capsule yet.
 - Sensitive-action approval is currently voice-based. The app has not been
   exercised on a physical Android 10 device.
+
+## Proposed next UI work
+
+1. **Task composer and active-run screen:** accept a multiline task, show readiness
+   blockers before Start, then show the current step and a clear Stop control.
+2. **Human control capsule:** keep Allow, Deny, Resume, and Stop visible over other
+   apps. Show why a gate fired and the action label being approved. Stop must also
+   cancel an in-flight model request.
+3. **Safety screen:** explain blocked apps, takeover triggers, confirmation triggers,
+   and fail-closed behavior using the rules from code. Show blocked package names
+   without offering a switch to disable the rules.
+4. **Model setup:** let the owner select an OpenAI-compatible HTTPS endpoint and model,
+   test the connection, and store the key in encrypted app-private storage.
+5. **Run history:** persist only event type, timestamp, action, package, gate decision,
+   and outcome. Exclude task text, typed text, screenshots, API keys, and model reasoning.
+6. **Voice style:** retain the respectful address in every spoken response. A standalone
+   "I appreciate it" should continue to receive the exact reply "Anytime for you, sir."
+
+These are roadmap ideas, not implemented screens. The first release should keep setup
+and permissions understandable, make every gate visible to the owner, and avoid adding
+bulk automation or controls that weaken safety.

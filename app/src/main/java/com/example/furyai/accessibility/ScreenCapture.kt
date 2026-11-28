@@ -30,6 +30,14 @@ object ScreenCapture {
     var isRunning: Boolean = false
         private set
 
+    @Volatile
+    var displayWidth: Int = 0
+        private set
+
+    @Volatile
+    var displayHeight: Int = 0
+        private set
+
     private var projection: MediaProjection? = null
     private var reader: ImageReader? = null
     private var virtualDisplay: VirtualDisplay? = null
@@ -45,6 +53,8 @@ object ScreenCapture {
             .defaultDisplay.getRealMetrics(metrics)
         val width = metrics.widthPixels.coerceAtLeast(1)
         val height = metrics.heightPixels.coerceAtLeast(1)
+        displayWidth = width
+        displayHeight = height
         val imageReader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
 
         activeProjection.registerCallback(object : MediaProjection.Callback() {
@@ -93,6 +103,15 @@ object ScreenCapture {
         } finally {
             image.close()
         }
+    }
+
+    @Suppress("DEPRECATION")
+    fun updateDisplaySize(context: Context) {
+        val metrics = DisplayMetrics()
+        (context.getSystemService(Context.WINDOW_SERVICE) as WindowManager)
+            .defaultDisplay.getRealMetrics(metrics)
+        displayWidth = metrics.widthPixels.coerceAtLeast(1)
+        displayHeight = metrics.heightPixels.coerceAtLeast(1)
     }
 
     private fun isBlank(bitmap: Bitmap): Boolean {
