@@ -2,7 +2,7 @@ package com.example.furyai.agent
 
 /** Deterministic action checks. The model can request a stricter decision, never relax one. */
 internal object AgentGates {
-    enum class Decision { ALLOW, CONFIRM, TAKEOVER, BLOCK }
+    enum class Decision { ALLOW, CONFIRM, TAKEOVER, BLOCK, HANDOFF }
 
     val blockedPackages = setOf(
         "com.phonepe.app", "com.google.android.apps.nbu.paisa.user",
@@ -10,6 +10,14 @@ internal object AgentGates {
         "com.google.android.apps.authenticator2", "com.azure.authenticator",
         "com.authy.authy", "com.binance.dev", "com.coinbase.android",
         "io.metamask", "com.wallet.crypto.trustapp"
+    )
+
+    /** Browsers. A browser in front (or about to open) stops the run; the task goes to the owner. */
+    val handoffPackages = setOf(
+        "com.android.chrome", "com.chrome.beta", "org.mozilla.firefox",
+        "com.brave.browser", "com.microsoft.emmx", "com.opera.browser",
+        "com.opera.mini.native", "com.sec.android.app.sbrowser",
+        "com.UCMobile.intl", "com.android.browser", "com.duckduckgo.mobile.android"
     )
 
     private val takeoverWords = Regex(
@@ -39,6 +47,9 @@ internal object AgentGates {
         val targetPackage = if (action == "launch") launchTarget else activePackage
         if (isBlocked(targetPackage)) return Decision.BLOCK
 
+        // 1b. Browser hand-off: stop and give the task to the human, before anything else runs.
+        if (isHandoff(targetPackage)) return Decision.HANDOFF
+
         // 2. The model may always ask for a human takeover.
         if (action == "takeover") return Decision.TAKEOVER
         if (action !in knownActions) return Decision.BLOCK
@@ -67,6 +78,15 @@ internal object AgentGates {
             return Decision.CONFIRM
         }
         return Decision.ALLOW
+    }
+
+    private fun isHandoff(value: String?): Boolean {
+        if (value.isNullOrBlank()) return false
+        val normalized = value.trim().lowercase()
+        return handoffPackages.any {
+            val pkg = it.lowercase()
+            normalized == pkg || normalized.contains(pkg)
+        }
     }
 
     private fun isBlocked(value: String?): Boolean {
