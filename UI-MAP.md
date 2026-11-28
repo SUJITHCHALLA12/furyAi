@@ -38,4 +38,4 @@ The current app uses a three-tab Jetpack Compose layout. All screens observe
 - There is no separate task editor, live step feed, persistent run history,
   safety-rules screen, or floating Allow/Deny/Resume/Stop capsule yet.
 - Sensitive-action approval is currently voice-based. The app has not been
-  exercised on the Redmi 9i or another Android 10 device.
+  exercised on a physical Android 10 device.
