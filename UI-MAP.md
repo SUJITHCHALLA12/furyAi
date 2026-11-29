@@ -62,6 +62,9 @@ Implemented in `ui/screens/SettingsScreen.kt`.
 
 - `AgentEngine` makes one planner request per step, then passes the proposed action through
   `AgentGates` before execution.
+- Optional files in `app/src/main/assets/skills/<package>.md` provide owner-maintained hints
+  for one exact foreground package. The prompt treats them as untrusted context and gates
+  remain authoritative. Notes are capped at 4,000 characters and require a rebuild to edit.
 - Supported actions are `launch`, `tap`, `type`, `swipe`, `back`, `home`, `long_press`,
   `double_tap`, `wait`, `takeover`, and `finish`.
 - Banking/authenticator/crypto targets are blocked; recognized browser targets hand off;

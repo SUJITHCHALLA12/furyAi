@@ -29,6 +29,9 @@ until the acceptance steps below have been completed on that phone.
   permissions, and controls speech speed and the optional post-task gratitude window.
 - **Activity:** shows up to 100 recent process-memory events. It is not persistent run
   history or an audit log.
+- **App-specific UI notes:** optional owner-maintained Markdown files are loaded only for an
+  exact foreground package match and supplied as advisory context to Gemini. Notes are
+  capped at 4,000 characters and cannot override the deterministic safety gates.
 
 The supported planner actions are `launch`, `tap`, `type`, `swipe`, `back`, `home`,
 `long_press`, `double_tap`, `wait`, `takeover`, and `finish`. Coordinates are relative to the
@@ -93,6 +96,14 @@ speech recognition service, requests microphone permission when needed, reports 
 or recognition errors, and never submits the recognized text automatically. Voice
 recognition requires a compatible recognition service on the phone. On Android 13+, Android
 may also request notification permission for the foreground service.
+
+### App-specific notes
+
+To add UI guidance for a known app, create
+`app/src/main/assets/skills/<exact.package.name>.md`. See
+[`app/src/main/assets/skills/README.md`](app/src/main/assets/skills/README.md) for the format
+and constraints. Notes are bundled with the APK; changing them requires another build and
+install. The app does not have an in-app notes editor.
 
 ## Safety and privacy
 
