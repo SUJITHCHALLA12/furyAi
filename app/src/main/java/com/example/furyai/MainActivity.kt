@@ -70,6 +70,11 @@ fun FuryAiApp() {
     var currentTab by remember { mutableStateOf(FuryTab.CORE) }
     var porcupineKey by remember { mutableStateOf(prefs.porcupineKey) }
     var geminiKey by remember { mutableStateOf(prefs.geminiKey) }
+    var modelProvider by remember { mutableStateOf(prefs.modelProvider) }
+    var geminiModel by remember { mutableStateOf(prefs.geminiModel) }
+    var customEndpoint by remember { mutableStateOf(prefs.customEndpoint) }
+    var customModel by remember { mutableStateOf(prefs.customModel) }
+    var customKey by remember { mutableStateOf(prefs.customKey) }
     var speechRate by remember { mutableFloatStateOf(prefs.speechRate) }
     var followUpEnabled by remember { mutableStateOf(prefs.followUpGratitudeWindow) }
 
@@ -181,7 +186,11 @@ fun FuryAiApp() {
                     hasAccessibility = hasAccessibility,
                     hasCapture = hasScreenCapture,
                     hasWakeModel = hasWakeModel,
-                    hasKeys = geminiKey.isNotBlank(),
+                    hasKeys = if (modelProvider == FuryPrefs.PROVIDER_OPENAI) {
+                        customKey.isNotBlank()
+                    } else {
+                        geminiKey.isNotBlank()
+                    },
                     onToggleArm = {
                         if (!uiState.isArmed) {
                             permissionLauncher.launch(perms)
@@ -228,6 +237,23 @@ fun FuryAiApp() {
                         geminiKey = g.trim()
                         prefs.porcupineKey = porcupineKey
                         prefs.geminiKey = geminiKey
+                    },
+                    modelProvider = modelProvider,
+                    geminiModel = geminiModel,
+                    customEndpoint = customEndpoint,
+                    customModel = customModel,
+                    customKey = customKey,
+                    onSaveModelConfig = { provider, gModel, endpoint, cModel, cKey ->
+                        modelProvider = provider
+                        geminiModel = gModel.trim().ifBlank { FuryPrefs.DEFAULT_GEMINI_MODEL }
+                        customEndpoint = endpoint.trim()
+                        customModel = cModel.trim()
+                        customKey = cKey.trim()
+                        prefs.modelProvider = modelProvider
+                        prefs.geminiModel = geminiModel
+                        prefs.customEndpoint = customEndpoint
+                        prefs.customModel = customModel
+                        prefs.customKey = customKey
                     },
                     onSpeechRateChange = {
                         speechRate = it

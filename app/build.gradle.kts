@@ -71,4 +71,6 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 
     testImplementation("junit:junit:4.13.2")
+    // Real org.json for JVM tests (the Android stub throws); app code uses the platform copy.
+    testImplementation("org.json:json:20240303")
 }

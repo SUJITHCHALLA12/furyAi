@@ -41,6 +41,12 @@ fun SettingsScreen(
     hasWakeModel: Boolean,
     isBatteryUnrestricted: Boolean,
     onSaveKeys: (String, String) -> Unit,
+    modelProvider: String,
+    geminiModel: String,
+    customEndpoint: String,
+    customModel: String,
+    customKey: String,
+    onSaveModelConfig: (String, String, String, String, String) -> Unit,
     onSpeechRateChange: (Float) -> Unit,
     onFollowUpToggle: (Boolean) -> Unit,
     onRequestMic: () -> Unit,
@@ -58,6 +64,12 @@ fun SettingsScreen(
     var testInFlight by remember { mutableStateOf(false) }
     var testMessage by remember { mutableStateOf<String?>(null) }
     var testSucceeded by remember { mutableStateOf(false) }
+    var providerInput by remember(modelProvider) { mutableStateOf(modelProvider) }
+    var geminiModelInput by remember(geminiModel) { mutableStateOf(geminiModel) }
+    var endpointInput by remember(customEndpoint) { mutableStateOf(customEndpoint) }
+    var customModelInput by remember(customModel) { mutableStateOf(customModel) }
+    var customKeyInput by remember(customKey) { mutableStateOf(customKey) }
+    var modelSavedBanner by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -111,23 +123,92 @@ fun SettingsScreen(
             ) {
                 Text(if (savedBanner) "Saved ✓" else "Save Keys")
             }
+        }
+
+        SettingsCard(title = "Planner Model") {
+            Text(
+                text = "Fury plans with Gemini by default, or with any OpenAI-compatible " +
+                    "vision endpoint you configure. The phone calls the endpoint directly; " +
+                    "keys stay in encrypted on-device storage.",
+                style = MaterialTheme.typography.bodySmall,
+                color = FuryColors.TextMuted
+            )
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = providerInput != "openai",
+                    onClick = { providerInput = "gemini"; modelSavedBanner = false },
+                    label = { Text("Gemini") }
+                )
+                FilterChip(
+                    selected = providerInput == "openai",
+                    onClick = { providerInput = "openai"; modelSavedBanner = false },
+                    label = { Text("Custom endpoint") }
+                )
+            }
+
+            if (providerInput == "openai") {
+                OutlinedTextField(
+                    value = endpointInput,
+                    onValueChange = { endpointInput = it; modelSavedBanner = false; testMessage = null },
+                    label = { Text("Endpoint URL (e.g. https://api.openai.com/v1)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = customModelInput,
+                    onValueChange = { customModelInput = it; modelSavedBanner = false; testMessage = null },
+                    label = { Text("Model name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = customKeyInput,
+                    onValueChange = { customKeyInput = it; modelSavedBanner = false; testMessage = null },
+                    label = { Text("Endpoint API Key") },
+                    visualTransformation = if (showKeys) VisualTransformation.None else PasswordVisualTransformation(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            } else {
+                OutlinedTextField(
+                    value = geminiModelInput,
+                    onValueChange = { geminiModelInput = it; modelSavedBanner = false; testMessage = null },
+                    label = { Text("Gemini model") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+
+            Button(
+                onClick = {
+                    onSaveModelConfig(
+                        providerInput, geminiModelInput, endpointInput, customModelInput, customKeyInput
+                    )
+                    modelSavedBanner = true
+                },
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(containerColor = FuryColors.Crimson)
+            ) {
+                Text(if (modelSavedBanner) "Saved ✓" else "Save planner settings")
+            }
 
             OutlinedButton(
                 onClick = {
-                    // Tests the currently saved Gemini key, not unsaved edits above.
-                    val key = geminiKey
-                    if (key.isBlank()) {
-                        testSucceeded = false
-                        testMessage = "No Gemini key saved yet — save one first, then test."
-                    } else {
-                        testInFlight = true
-                        testMessage = null
-                        scope.launch {
-                            val result = withContext(Dispatchers.IO) { testGeminiConnection(key) }
-                            testSucceeded = result.ok
-                            testMessage = result.message
-                            testInFlight = false
+                    // Tests the saved planner configuration, not unsaved edits above.
+                    testInFlight = true
+                    testMessage = null
+                    scope.launch {
+                        val result = withContext(Dispatchers.IO) {
+                            if (modelProvider == "openai") {
+                                testOpenAiConnection(customEndpoint, customModel, customKey)
+                            } else {
+                                testGeminiConnection(geminiKey, geminiModel)
+                            }
                         }
+                        testSucceeded = result.ok
+                        testMessage = result.message
+                        testInFlight = false
                     }
                 },
                 enabled = !testInFlight,
@@ -328,7 +409,8 @@ private val geminiTestClient = OkHttpClient()
  * shape the planner uses. The key travels in a header and is never logged or shown.
  * Blocking — call on a background dispatcher.
  */
-private fun testGeminiConnection(apiKey: String): GeminiTestResult {
+private fun testGeminiConnection(apiKey: String, model: String): GeminiTestResult {
+    if (apiKey.isBlank()) return GeminiTestResult(false, "No Gemini key saved yet — save one first, then test.")
     return try {
         val payload = JSONObject().put(
             "contents",
@@ -340,13 +422,59 @@ private fun testGeminiConnection(apiKey: String): GeminiTestResult {
             )
         )
         val request = Request.Builder()
-            .url("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent")
+            .url("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
             .header("x-goog-api-key", apiKey)
             .post(payload.toString().toRequestBody("application/json".toMediaType()))
             .build()
         geminiTestClient.newCall(request).execute().use { response ->
             if (response.isSuccessful) {
                 GeminiTestResult(true, "Connected — Gemini replied OK")
+            } else {
+                val detail = runCatching {
+                    JSONObject(response.body?.string().orEmpty())
+                        .optJSONObject("error")
+                        ?.optString("message")
+                        .orEmpty()
+                }.getOrDefault("")
+                val suffix = if (detail.isNotBlank()) ": ${detail.take(120)}" else ""
+                GeminiTestResult(false, "Failed — HTTP ${response.code}$suffix")
+            }
+        }
+    } catch (e: Exception) {
+        GeminiTestResult(false, "Failed — ${e.message ?: e.javaClass.simpleName}")
+    }
+}
+
+/**
+ * One minimal chat-completions call ("ping") against the owner's configured
+ * OpenAI-compatible endpoint. Same header rule: the key is never logged or shown.
+ * Blocking — call on a background dispatcher.
+ */
+private fun testOpenAiConnection(endpoint: String, model: String, apiKey: String): GeminiTestResult {
+    if (endpoint.isBlank() || model.isBlank() || apiKey.isBlank()) {
+        return GeminiTestResult(false, "Endpoint, model and key must all be saved first, then test.")
+    }
+    return try {
+        val base = endpoint.trim().trimEnd('/')
+        val url = if (base.endsWith("/chat/completions")) base else "$base/chat/completions"
+        val payload = JSONObject()
+            .put("model", model)
+            .put(
+                "messages",
+                JSONArray().put(
+                    JSONObject()
+                        .put("role", "user")
+                        .put("content", "ping")
+                )
+            )
+        val request = Request.Builder()
+            .url(url)
+            .header("Authorization", "Bearer $apiKey")
+            .post(payload.toString().toRequestBody("application/json".toMediaType()))
+            .build()
+        geminiTestClient.newCall(request).execute().use { response ->
+            if (response.isSuccessful) {
+                GeminiTestResult(true, "Connected — the endpoint replied OK")
             } else {
                 val detail = runCatching {
                     JSONObject(response.body?.string().orEmpty())

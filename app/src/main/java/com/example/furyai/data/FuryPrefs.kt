@@ -68,6 +68,28 @@ class FuryPrefs(context: Context) {
         get() = readKey("gemini_key")
         set(value) = writeKey("gemini_key", value)
 
+    // Planner provider selection (issue #2). Gemini stays the default; the owner
+    // can instead point Fury at any OpenAI-compatible chat-completions endpoint.
+    var modelProvider: String
+        get() = prefs.getString("model_provider", PROVIDER_GEMINI) ?: PROVIDER_GEMINI
+        set(value) = prefs.edit().putString("model_provider", value).apply()
+
+    var geminiModel: String
+        get() = prefs.getString("gemini_model", DEFAULT_GEMINI_MODEL) ?: DEFAULT_GEMINI_MODEL
+        set(value) = prefs.edit().putString("gemini_model", value.trim()).apply()
+
+    var customEndpoint: String
+        get() = prefs.getString("custom_endpoint", "") ?: ""
+        set(value) = prefs.edit().putString("custom_endpoint", value.trim()).apply()
+
+    var customModel: String
+        get() = prefs.getString("custom_model", "") ?: ""
+        set(value) = prefs.edit().putString("custom_model", value.trim()).apply()
+
+    var customKey: String
+        get() = readKey("custom_key")
+        set(value) = writeKey("custom_key", value)
+
     var speechRate: Float
         get() = prefs.getFloat("speech_rate", 1.02f)
         set(value) = prefs.edit().putFloat("speech_rate", value).apply()
@@ -76,4 +98,9 @@ class FuryPrefs(context: Context) {
         get() = prefs.getBoolean("followup_window", true)
         set(value) = prefs.edit().putBoolean("followup_window", value).apply()
 
+    companion object {
+        const val PROVIDER_GEMINI = "gemini"
+        const val PROVIDER_OPENAI = "openai"
+        const val DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
+    }
 }
