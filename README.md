@@ -17,7 +17,7 @@ until the acceptance steps below have been completed on that phone.
   dictated commands, Take control, and a confirmation card with the recipient and draft
   text when the planner supplies them. Dictation fills the command field; sending remains a
   separate user action.
-- **Voice:** optional on-device Porcupine wake-word listening, Android speech recognition
+- **Voice:** optional on-device openWakeWord wake-word listening, Android speech recognition
   for commands and spoken confirmation, and Android TextToSpeech replies.
 - **Accessibility:** reads visible UI nodes, taps, types, swipes, presses Back/Home, launches
   apps and performs one planner action per step.
@@ -28,8 +28,8 @@ until the acceptance steps below have been completed on that phone.
 - **Safety gates:** blocked app targets, browser handoff, fail-closed behavior when the
   foreground app is unknown, takeover for password/sensitive screens, and human confirmation
   for sensitive actions. Password fields are refused by both the gate and the typing service.
-- **Setup:** configures Gemini or an OpenAI-compatible endpoint, stores planner and Picovoice
-  keys, tests the selected provider, links to system permissions, and controls speech speed
+- **Setup:** configures Gemini or an OpenAI-compatible endpoint, stores the planner
+  key, tests the selected provider, links to system permissions, and controls speech speed
   and the optional post-task gratitude window.
 - **Activity:** shows up to 100 recent process-memory events. It is not persistent run
   history or an audit log. Planner events report latency, approximate screenshot size and
@@ -94,9 +94,10 @@ ADB is only an optional developer install tool. The app does not use ADB at runt
 5. Choose Gemini or the OpenAI-compatible provider in Setup. Enter its model and API key;
    for the custom provider, also enter its endpoint. Select **Test connection** for the
    selected provider. Gemini defaults to `gemini-2.5-flash`.
-6. For hands-free wake, enter a Picovoice AccessKey and place your own licensed
-   `fury_android.ppn` model at `app/src/main/assets/fury_android.ppn`. The model is not
-   included. Without it, use the manual Wake Fury control or typed command entry.
+6. Hands-free wake runs on openWakeWord (free, on-device, no key). Out of the box the
+   bundled stand-in model answers to "Hey Jarvis"; train the real "Fury" model and add
+   it at `app/src/main/assets/oww/fury.onnx` as described in `docs/WAKE-WORD.md`. The
+   manual Wake Fury control and typed command entry always work.
 7. Arm Fury. On MIUI, also enable Autostart, set Battery saver to **No restrictions**, allow
    background pop-ups if offered, and lock Fury in Recents. MIUI menu labels vary.
 
@@ -171,7 +172,7 @@ signing secrets.
 ## License
 
 The Fury project code is available under the MIT License. See [`LICENSE`](LICENSE). Third
-party libraries, the Picovoice wake-word model, provider services and trademarks remain
+party libraries, the openWakeWord models, provider services and trademarks remain
 subject to their own licenses and terms.
 
 ## Contributors

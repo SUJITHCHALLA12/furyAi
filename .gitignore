@@ -6,3 +6,9 @@ local.properties
 *.iml
 *.jks
 *.keystore
+
+# openWakeWord models are downloaded at build time (see app/build.gradle.kts);
+# the owner's trained fury.onnx is committed on purpose and stays tracked.
+app/src/main/assets/oww/melspectrogram.onnx
+app/src/main/assets/oww/embedding_model.onnx
+app/src/main/assets/oww/hey_jarvis_v0.1.onnx

@@ -60,10 +60,6 @@ class FuryPrefs(context: Context) {
         }
     }
 
-    var porcupineKey: String
-        get() = readKey("porcupine_key")
-        set(value) = writeKey("porcupine_key", value)
-
     var geminiKey: String
         get() = readKey("gemini_key")
         set(value) = writeKey("gemini_key", value)

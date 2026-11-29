@@ -142,7 +142,7 @@ fun FuryCoreScreen(
             ReadinessChip("Mic", hasMicPermission, Modifier.weight(1f), onOpenSettings)
             ReadinessChip("Control", hasAccessibility, Modifier.weight(1f), onOpenSettings)
             ReadinessChip("Capture", hasCapture, Modifier.weight(1f), onOpenSettings)
-            ReadinessChip("Fury.ppn", hasWakeModel, Modifier.weight(1f), onOpenSettings)
+            ReadinessChip("Fury model", hasWakeModel, Modifier.weight(1f), onOpenSettings)
             ReadinessChip("Keys", hasKeys, Modifier.weight(1f), onOpenSettings)
         }
 

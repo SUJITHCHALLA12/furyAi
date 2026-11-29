@@ -1,6 +1,5 @@
 package com.example.furyai.voice
 
-import ai.picovoice.porcupine.Porcupine
 import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
@@ -54,7 +53,6 @@ class WakeWordService : Service() {
         const val ACTION_TEXT_COMMAND = "com.example.furyai.TEXT_COMMAND"
         const val ACTION_STOP = "com.example.furyai.STOP_FURY"
         const val EXTRA_COMMAND_TEXT = "command_text"
-        const val FURY_PPN_ASSET = "fury_android.ppn"
 
         private const val TAG = "WakeWordService"
         private const val CHANNEL_ID = "furyai_voice_channel"
@@ -125,36 +123,19 @@ class WakeWordService : Service() {
         return START_STICKY
     }
 
-    private fun hasFuryAsset(): Boolean = try {
-        assets.open(FURY_PPN_ASSET).use { true }
-    } catch (_: Exception) {
-        false
-    }
-
-    /** Returns null when the wake model or key is missing or rejected. Never throws. */
-    private fun createPorcupine(accessKey: String): Porcupine? {
-        if (accessKey.isBlank() || !hasFuryAsset()) return null
-        return try {
-            Porcupine.Builder()
-                .setAccessKey(accessKey)
-                .setKeywordPath(FURY_PPN_ASSET)
-                .setSensitivity(0.65f)
-                .build(applicationContext)
-        } catch (e: Exception) {
-            Log.e(TAG, "Porcupine failed to start (${e.javaClass.simpleName})")
-            null
-        }
-    }
+    /** Returns null when the openWakeWord models are missing or unreadable. Never throws. */
+    private fun createWakeDetector(): OpenWakeWordDetector? =
+        OpenWakeWordDetector.create(applicationContext)
 
     private suspend fun runFuryLoop(engine: AgentEngine) {
-        val wake = createPorcupine(prefs.porcupineKey)
+        val wake = createWakeDetector()
         try {
             if (wake == null) {
                 FuryStateHolder.setPhase(FuryPhase.ERROR)
-                FuryStateHolder.addLog("ERROR", "Wake word offline", "Check the Picovoice key and fury_android.ppn")
+                FuryStateHolder.addLog("ERROR", "Wake word offline", "Wake-word models missing; manual wake still works")
                 engine.speak(
-                    "Boss, I couldn't start the Fury wake word. Check the Picovoice key and " +
-                        "fury_android.ppn, or use the Wake Fury button."
+                    "Boss, I couldn't start the wake word. Use the Wake Fury button " +
+                        "or a typed task instead."
                 )
             }
             FuryStateHolder.setPhase(FuryPhase.LISTENING_WAKE)
@@ -181,26 +162,26 @@ class WakeWordService : Service() {
             FuryStateHolder.addLog("ERROR", "Listening stopped")
             updateNotification("furyAi stopped. Reopen the app to restart me, boss.")
         } finally {
-            // Runs only after the audio loop has returned, so Porcupine is never used after delete.
-            wake?.delete()
+            // Runs only after the audio loop has returned, so the detector is never used after close.
+            wake?.close()
         }
     }
 
     /** Waits for the wake word, a manual wake, or a typed command. Returns null when cancelled. */
-    private suspend fun waitForTrigger(wake: Porcupine?): Trigger? =
+    private suspend fun waitForTrigger(wake: OpenWakeWordDetector?): Trigger? =
         if (wake != null) waitWithWakeWord(wake) else waitWithoutWakeWord()
 
     @SuppressLint("MissingPermission")
-    private suspend fun waitWithWakeWord(wake: Porcupine): Trigger? = withContext(Dispatchers.IO) {
-        val frameLength = wake.frameLength
+    private suspend fun waitWithWakeWord(wake: OpenWakeWordDetector): Trigger? = withContext(Dispatchers.IO) {
+        val frameLength = OpenWakeWordDetector.FRAME_LENGTH
         val minBuf = AudioRecord.getMinBufferSize(
-            wake.sampleRate,
+            OpenWakeWordDetector.SAMPLE_RATE,
             AudioFormat.CHANNEL_IN_MONO,
             AudioFormat.ENCODING_PCM_16BIT
         )
         val recorder = AudioRecord(
             MediaRecorder.AudioSource.VOICE_RECOGNITION,
-            wake.sampleRate,
+            OpenWakeWordDetector.SAMPLE_RATE,
             AudioFormat.CHANNEL_IN_MONO,
             AudioFormat.ENCODING_PCM_16BIT,
             maxOf(minBuf, frameLength * 2)
@@ -213,7 +194,7 @@ class WakeWordService : Service() {
             while (isActive) {
                 pollManualOrText()?.let { return@withContext it }
                 val read = recorder.read(pcm, 0, frameLength)
-                if (read == frameLength && wake.process(pcm) >= 0) return@withContext Trigger.Wake
+                if (read == frameLength && wake.process(pcm)) return@withContext Trigger.Wake
             }
             null
         } finally {
@@ -411,7 +392,7 @@ class WakeWordService : Service() {
     }
 
     override fun onDestroy() {
-        // Cancel the loop only. Porcupine is freed in the loop's own finally block.
+        // Cancel the loop only. The wake detector is freed in the loop's own finally block.
         listenJob?.cancel()
         FuryStateHolder.answerConfirmation(false)
         capsuleJob?.cancel()
