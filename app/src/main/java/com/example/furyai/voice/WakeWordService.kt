@@ -372,19 +372,17 @@ class WakeWordService : Service() {
             .setContentText(status)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setOngoing(true)
-        if (listening) {
-            val stopIntent = PendingIntent.getService(
-                this,
-                0,
-                Intent(this, WakeWordService::class.java).setAction(ACTION_STOP),
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-            )
-            builder.addAction(
-                android.R.drawable.ic_menu_close_clear_cancel,
-                "Stop",
-                stopIntent
-            )
-        }
+        val stopIntent = PendingIntent.getService(
+            this,
+            0,
+            Intent(this, WakeWordService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        builder.addAction(
+            android.R.drawable.ic_menu_close_clear_cancel,
+            "Stop listening",
+            stopIntent
+        )
         return builder.build()
     }
 

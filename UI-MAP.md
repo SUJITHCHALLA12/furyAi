@@ -26,7 +26,8 @@ Implemented in `ui/screens/FuryCoreScreen.kt`.
   on Android 13+, notification permission.
 - **Wake Fury** requests a manual wake while armed.
 - The command field supports typed commands, Android speech dictation, and submission to
-  the service. Commands require the service to be armed.
+  the service. Dictation checks for a speech provider, requests microphone permission when
+  needed, and fills the field without sending; submission remains a separate action.
 - **Take control** asks the agent to stop before its next action; a model response in flight
   is discarded before execution.
 - A pending confirmation card shows the prompt and, when supplied by the planner, the
@@ -75,7 +76,8 @@ Implemented in `ui/screens/SettingsScreen.kt`.
 
 ## Verification status
 
-`:app:assembleDebug` has been run successfully in the current workspace using JDK 21.
-Unit tests and device behavior have not been re-run as part of this UI-map update. Android
+`:app:assembleDebug` and `:app:lintDebug` have passed in the current workspace using JDK 21.
+Lint reports non-fatal warnings. Unit tests and device behavior have not been re-run in this
+work session. Android
 10 MediaProjection, Android 11+ screenshot capture, accessibility gestures, wake-word
 recognition, overlay behavior, and MIUI background survival still require device checks.

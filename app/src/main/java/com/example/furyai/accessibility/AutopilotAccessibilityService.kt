@@ -11,6 +11,7 @@ import android.graphics.Path
 import android.graphics.Rect
 import android.os.Bundle
 import android.os.Build
+import android.annotation.TargetApi
 import android.util.Base64
 import android.view.Display
 import android.view.accessibility.AccessibilityEvent
@@ -310,43 +311,47 @@ class AutopilotAccessibilityService : AccessibilityService() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
             return withContext(Dispatchers.IO) { ScreenCapture.captureJpegBase64() }
         }
-        return suspendCancellableCoroutine { cont ->
-        takeScreenshot(
-            Display.DEFAULT_DISPLAY,
-            mainExecutor,
-            object : AccessibilityService.TakeScreenshotCallback {
-                override fun onSuccess(screenshot: AccessibilityService.ScreenshotResult) {
-                    val hwBuffer = screenshot.hardwareBuffer
-                    val hwBitmap = Bitmap.wrapHardwareBuffer(hwBuffer, screenshot.colorSpace)
-                    hwBuffer.close()
-                    if (hwBitmap == null) {
-                        if (cont.isActive) cont.resume(null)
-                        return
-                    }
-                    val softBitmap = hwBitmap.copy(Bitmap.Config.ARGB_8888, false)
-                    hwBitmap.recycle()
-
-                    val scaled = Bitmap.createScaledBitmap(
-                        softBitmap,
-                        softBitmap.width / 2,
-                        softBitmap.height / 2,
-                        true
-                    )
-                    softBitmap.recycle()
-
-                    val out = ByteArrayOutputStream()
-                    scaled.compress(Bitmap.CompressFormat.JPEG, 70, out)
-                    scaled.recycle()
-                    if (cont.isActive) {
-                        cont.resume(Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP))
-                    }
-                }
-
-                override fun onFailure(errorCode: Int) {
-                    if (cont.isActive) cont.resume(null)
-                }
-            }
-        )
-        }
+        return captureScreenshotApi30()
     }
+
+    @TargetApi(Build.VERSION_CODES.R)
+    private suspend fun captureScreenshotApi30(): String? =
+        suspendCancellableCoroutine { cont ->
+            takeScreenshot(
+                Display.DEFAULT_DISPLAY,
+                mainExecutor,
+                object : AccessibilityService.TakeScreenshotCallback {
+                    override fun onSuccess(screenshot: AccessibilityService.ScreenshotResult) {
+                        val hwBuffer = screenshot.hardwareBuffer
+                        val hwBitmap = Bitmap.wrapHardwareBuffer(hwBuffer, screenshot.colorSpace)
+                        hwBuffer.close()
+                        if (hwBitmap == null) {
+                            if (cont.isActive) cont.resume(null)
+                            return
+                        }
+                        val softBitmap = hwBitmap.copy(Bitmap.Config.ARGB_8888, false)
+                        hwBitmap.recycle()
+
+                        val scaled = Bitmap.createScaledBitmap(
+                            softBitmap,
+                            softBitmap.width / 2,
+                            softBitmap.height / 2,
+                            true
+                        )
+                        softBitmap.recycle()
+
+                        val out = ByteArrayOutputStream()
+                        scaled.compress(Bitmap.CompressFormat.JPEG, 70, out)
+                        scaled.recycle()
+                        if (cont.isActive) {
+                            cont.resume(Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP))
+                        }
+                    }
+
+                    override fun onFailure(errorCode: Int) {
+                        if (cont.isActive) cont.resume(null)
+                    }
+                }
+            )
+        }
 }

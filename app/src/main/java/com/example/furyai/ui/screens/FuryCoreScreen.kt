@@ -1,8 +1,11 @@
 package com.example.furyai.ui.screens
 
 import android.app.Activity
+import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.speech.SpeechRecognizer
 import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -22,12 +25,14 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import com.example.furyai.data.FuryPhase
 import com.example.furyai.data.FuryStateHolder
 import com.example.furyai.data.FuryUiState
@@ -46,7 +51,9 @@ fun FuryCoreScreen(
     onSendTextCommand: (String) -> Unit,
     onOpenSettings: () -> Unit
 ) {
+    val context = LocalContext.current
     var quickCommand by remember { mutableStateOf("") }
+    var dictationMessage by remember { mutableStateOf<String?>(null) }
 
     // Voice dictation only fills the command field; sending stays a manual tap.
     val dictationLauncher = rememberLauncherForActivityResult(
@@ -58,7 +65,43 @@ fun FuryCoreScreen(
                 ?.firstOrNull()
             if (!spoken.isNullOrBlank()) {
                 quickCommand = spoken
+                dictationMessage = null
+            } else {
+                dictationMessage = "No words were recognized. Try dictating again."
             }
+        } else {
+            dictationMessage = "Dictation was cancelled or no speech was recognized."
+        }
+    }
+
+    fun startDictation() {
+        if (!SpeechRecognizer.isRecognitionAvailable(context)) {
+            dictationMessage = "No speech recognition service is available on this device."
+            return
+        }
+
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak a command for Fury")
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+        }
+        try {
+            dictationLauncher.launch(intent)
+            dictationMessage = null
+        } catch (e: ActivityNotFoundException) {
+            dictationMessage = "No speech recognition app can handle dictation on this device."
+        } catch (e: SecurityException) {
+            dictationMessage = "Microphone permission is needed to dictate a command."
+        }
+    }
+
+    val microphonePermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            startDictation()
+        } else {
+            dictationMessage = "Microphone permission was denied. You can still type a command."
         }
     }
 
@@ -300,17 +343,19 @@ fun FuryCoreScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(
                         onClick = {
-                            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                                putExtra(
-                                    RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                                    RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
-                                )
-                                putExtra(RecognizerIntent.EXTRA_PROMPT, "Speak a command for Fury")
+                            dictationMessage = null
+                            if (!SpeechRecognizer.isRecognitionAvailable(context)) {
+                                dictationMessage = "No speech recognition service is available on this device."
+                                return@IconButton
                             }
-                            try {
-                                dictationLauncher.launch(intent)
-                            } catch (e: ActivityNotFoundException) {
-                                // No speech recognizer on this device; leave the field as-is.
+                            val hasPermission = ContextCompat.checkSelfPermission(
+                                context,
+                                Manifest.permission.RECORD_AUDIO
+                            ) == PackageManager.PERMISSION_GRANTED
+                            if (hasPermission) {
+                                startDictation()
+                            } else {
+                                microphonePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                             }
                         }
                     ) {
@@ -340,6 +385,14 @@ fun FuryCoreScreen(
                 }
             }
         )
+        dictationMessage?.let { message ->
+            Text(
+                text = message,
+                modifier = Modifier.fillMaxWidth(),
+                style = MaterialTheme.typography.bodySmall,
+                color = FuryColors.Amber
+            )
+        }
     }
 }
 
