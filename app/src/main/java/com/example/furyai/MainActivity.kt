@@ -70,7 +70,6 @@ fun FuryAiApp() {
     val uiState by FuryStateHolder.state.collectAsState()
 
     var currentTab by remember { mutableStateOf(FuryTab.CORE) }
-    var porcupineKey by remember { mutableStateOf(prefs.porcupineKey) }
     var geminiKey by remember { mutableStateOf(prefs.geminiKey) }
     var modelProvider by remember { mutableStateOf(prefs.modelProvider) }
     var geminiModel by remember { mutableStateOf(prefs.geminiModel) }
@@ -89,9 +88,12 @@ fun FuryAiApp() {
     var hasScreenCapture by remember { mutableStateOf(false) }
     var isBatteryUnrestricted by remember { mutableStateOf(false) }
 
+    // True once the owner adds a trained custom wake model; the bundled
+    // openWakeWord stand-in works either way (see docs/WAKE-WORD.md).
     val hasWakeModel = remember {
-        runCatching { context.assets.open(WakeWordService.FURY_PPN_ASSET).use { true } }
-            .getOrDefault(false)
+        runCatching {
+            context.assets.open(com.example.furyai.voice.OpenWakeWordDetector.CUSTOM_MODEL_ASSET).use { true }
+        }.getOrDefault(false)
     }
 
     fun refreshSystemChecks() {
@@ -125,7 +127,6 @@ fun FuryAiApp() {
 
     // The service reads keys from FuryPrefs, so save before starting it.
     fun startFuryService() {
-        prefs.porcupineKey = porcupineKey
         prefs.geminiKey = geminiKey
         context.startForegroundService(
             Intent(context, WakeWordService::class.java).apply {
@@ -260,7 +261,6 @@ fun FuryAiApp() {
                 )
 
                 FuryTab.SETTINGS -> SettingsScreen(
-                    porcupineKey = porcupineKey,
                     geminiKey = geminiKey,
                     speechRate = speechRate,
                     followUpEnabled = followUpEnabled,
@@ -270,10 +270,8 @@ fun FuryAiApp() {
                     requiresProjectionCapture = Build.VERSION.SDK_INT < Build.VERSION_CODES.R,
                     hasWakeModel = hasWakeModel,
                     isBatteryUnrestricted = isBatteryUnrestricted,
-                    onSaveKeys = { p, g ->
-                        porcupineKey = p.trim()
+                    onSaveKeys = { g ->
                         geminiKey = g.trim()
-                        prefs.porcupineKey = porcupineKey
                         prefs.geminiKey = geminiKey
                     },
                     modelProvider = modelProvider,

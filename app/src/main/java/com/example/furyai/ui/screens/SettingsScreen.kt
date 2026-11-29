@@ -30,7 +30,6 @@ import org.json.JSONObject
 
 @Composable
 fun SettingsScreen(
-    porcupineKey: String,
     geminiKey: String,
     speechRate: Float,
     followUpEnabled: Boolean,
@@ -40,7 +39,7 @@ fun SettingsScreen(
     requiresProjectionCapture: Boolean,
     hasWakeModel: Boolean,
     isBatteryUnrestricted: Boolean,
-    onSaveKeys: (String, String) -> Unit,
+    onSaveKeys: (String) -> Unit,
     modelProvider: String,
     geminiModel: String,
     customEndpoint: String,
@@ -60,7 +59,6 @@ fun SettingsScreen(
     onStopScreenCapture: () -> Unit,
     onRequestBatteryExemption: () -> Unit
 ) {
-    var picovoiceInput by remember(porcupineKey) { mutableStateOf(porcupineKey) }
     var geminiInput by remember(geminiKey) { mutableStateOf(geminiKey) }
     var showKeys by remember { mutableStateOf(false) }
     var savedBanner by remember { mutableStateOf(false) }
@@ -90,11 +88,11 @@ fun SettingsScreen(
             color = FuryColors.TextPrimary
         )
 
-        SettingsCard(title = "AI & Wake Engine Keys") {
+        SettingsCard(title = "AI Keys") {
             OutlinedTextField(
-                value = picovoiceInput,
-                onValueChange = { picovoiceInput = it; savedBanner = false },
-                label = { Text("Picovoice AccessKey") },
+                value = geminiInput,
+                onValueChange = { geminiInput = it; savedBanner = false; testMessage = null },
+                label = { Text("Gemini API Key") },
                 visualTransformation = if (showKeys) VisualTransformation.None else PasswordVisualTransformation(),
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
@@ -108,18 +106,9 @@ fun SettingsScreen(
                 }
             )
 
-            OutlinedTextField(
-                value = geminiInput,
-                onValueChange = { geminiInput = it; savedBanner = false; testMessage = null },
-                label = { Text("Gemini API Key") },
-                visualTransformation = if (showKeys) VisualTransformation.None else PasswordVisualTransformation(),
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-
             Button(
                 onClick = {
-                    onSaveKeys(picovoiceInput, geminiInput)
+                    onSaveKeys(geminiInput)
                     savedBanner = true
                 },
                 modifier = Modifier.fillMaxWidth(),
@@ -369,9 +358,9 @@ fun SettingsScreen(
             HorizontalDivider(color = FuryColors.Border)
             Text(
                 text = if (hasWakeModel) {
-                    "Wake model 'assets/fury_android.ppn' loaded ✓"
+                    "Custom wake model 'assets/oww/fury.onnx' loaded ✓ — openWakeWord listens for \"Fury\" on-device."
                 } else {
-                    "Missing 'app/src/main/assets/fury_android.ppn' — train \"Fury\" in Picovoice Console for hands-free wake."
+                    "Wake word runs on openWakeWord (free, on-device, no key). Until you add a trained model at 'app/src/main/assets/oww/fury.onnx', the bundled stand-in answers to \"Hey Jarvis\" — see docs/WAKE-WORD.md."
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = if (hasWakeModel) FuryColors.Emerald else FuryColors.Amber

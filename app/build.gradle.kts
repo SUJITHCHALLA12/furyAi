@@ -62,8 +62,10 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
 
-    // On-device wake word engine ("Fury" custom .ppn model)
-    implementation("ai.picovoice:porcupine-android:4.0.2")
+    // On-device wake word (openWakeWord, Apache-2.0): ONNX Runtime runs the
+    // mel-spectrogram, speech-embedding and wake-word models fully offline.
+    // No account or licence key — Picovoice/Porcupine is enterprise-only now.
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
 
     // Scheduled tasks (issue #18): WorkManager fires the normal command path
     implementation("androidx.work:work-runtime-ktx:2.9.0")
@@ -77,3 +79,24 @@ dependencies {
     // Real org.json for JVM tests (the Android stub throws); app code uses the platform copy.
     testImplementation("org.json:json:20240303")
 }
+
+// openWakeWord's shared feature models and the stand-in wake model are
+// downloaded from the project's pinned release instead of being committed
+// (about 1 MB each, versioned upstream). The owner's trained fury.onnx is
+// committed separately and never overwritten by this task.
+val wakeModelDir = file("src/main/assets/oww")
+val downloadWakeModels = tasks.register("downloadWakeModels") {
+    val base = "https://github.com/dscripka/openWakeWord/releases/download/v0.5.1"
+    val models = listOf("melspectrogram.onnx", "embedding_model.onnx", "hey_jarvis_v0.1.onnx")
+    outputs.files(models.map { wakeModelDir.resolve(it) })
+    doLast {
+        wakeModelDir.mkdirs()
+        models.forEach { name ->
+            val target = wakeModelDir.resolve(name)
+            if (!target.exists()) {
+                target.writeBytes(java.net.URL("$base/$name").readBytes())
+            }
+        }
+    }
+}
+tasks.named("preBuild") { dependsOn(downloadWakeModels) }
