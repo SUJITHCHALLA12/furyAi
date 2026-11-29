@@ -64,8 +64,28 @@ class AgentGatesTest {
     }
 
     @Test
+    fun sensitiveScreenActionRequiresConfirmation() {
+        assertEquals(
+            AgentGates.Decision.CONFIRM,
+            check(screenText = "Button: Delete")
+        )
+    }
+
+    @Test
     fun modelConfirmationFlagRequiresConfirmation() {
         assertEquals(AgentGates.Decision.CONFIRM, check(needsConfirm = true))
+    }
+
+    @Test
+    fun launchAndNonScreenActionsHonorModelConfirmation() {
+        assertEquals(
+            AgentGates.Decision.CONFIRM,
+            check(action = "launch", launchTarget = "com.android.settings", needsConfirm = true)
+        )
+        assertEquals(
+            AgentGates.Decision.CONFIRM,
+            check(action = "wait", needsConfirm = true)
+        )
     }
 
     @Test

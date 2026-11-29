@@ -58,6 +58,24 @@ class AgentActionParserTest {
     }
 
     @Test
+    fun rejectsActionsMissingRequiredFields() {
+        val invalidActions = listOf(
+            """{"action":"launch"}""",
+            """{"action":"tap"}""",
+            """{"action":"type"}""",
+            """{"action":"swipe","x":1,"y":2}""",
+            """{"action":"long_press","x":1}""",
+            """{"action":"double_tap","y":2}"""
+        )
+
+        invalidActions.forEach { raw ->
+            assertThrows(IllegalArgumentException::class.java) {
+                AgentActionParser.parse(raw)
+            }
+        }
+    }
+
+    @Test
     fun clampsCoordinatesToWholeScreenRange() {
         val action = AgentActionParser.parse(
             """{"action":"swipe","x":1500,"y":-25,"x2":5000,"y2":999}"""
@@ -67,5 +85,14 @@ class AgentActionParserTest {
         assertEquals(0f, action.y!!, 0f)
         assertEquals(1000f, action.x2!!, 0f)
         assertEquals(999f, action.y2!!, 0f)
+    }
+
+    @Test
+    fun clampsWaitDurationToSupportedRange() {
+        val tooShort = AgentActionParser.parse("""{"action":"wait","seconds":0}""")
+        val tooLong = AgentActionParser.parse("""{"action":"wait","seconds":90}""")
+
+        assertEquals(0.1f, tooShort.seconds!!, 0f)
+        assertEquals(30f, tooLong.seconds!!, 0f)
     }
 }
