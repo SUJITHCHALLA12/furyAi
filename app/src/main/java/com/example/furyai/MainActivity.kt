@@ -34,7 +34,9 @@ import com.example.furyai.accessibility.AutopilotAccessibilityService
 import com.example.furyai.accessibility.CaptureService
 import com.example.furyai.accessibility.ScreenCapture
 import com.example.furyai.data.FuryPrefs
+import com.example.furyai.data.FurySchedule
 import com.example.furyai.data.FuryStateHolder
+import com.example.furyai.data.ScheduledTaskStore
 import com.example.furyai.ui.screens.ActivityLogScreen
 import com.example.furyai.ui.screens.FuryCoreScreen
 import com.example.furyai.ui.screens.SettingsScreen
@@ -75,6 +77,10 @@ fun FuryAiApp() {
     var customEndpoint by remember { mutableStateOf(prefs.customEndpoint) }
     var customModel by remember { mutableStateOf(prefs.customModel) }
     var customKey by remember { mutableStateOf(prefs.customKey) }
+    var schedules by remember { mutableStateOf(ScheduledTaskStore.load(context)) }
+    var savedSkills by remember {
+        mutableStateOf(com.example.furyai.data.SavedSkillStore.load(context))
+    }
     var speechRate by remember { mutableFloatStateOf(prefs.speechRate) }
     var followUpEnabled by remember { mutableStateOf(prefs.followUpGratitudeWindow) }
 
@@ -218,6 +224,30 @@ fun FuryAiApp() {
 
                 FuryTab.ACTIVITY -> ActivityLogScreen(
                     logs = uiState.logs,
+                    lastRunTrace = uiState.lastRunTrace,
+                    savedSkills = savedSkills,
+                    onSaveTraceAsSkill = {
+                        uiState.lastRunTrace?.let { trace ->
+                            val skill = com.example.furyai.data.FurySkill(
+                                goal = trace.goal,
+                                steps = trace.steps
+                            )
+                            savedSkills = savedSkills + skill
+                            com.example.furyai.data.SavedSkillStore.save(context, savedSkills)
+                        }
+                    },
+                    onRunSkill = { skill ->
+                        context.startService(
+                            Intent(context, WakeWordService::class.java).apply {
+                                action = WakeWordService.ACTION_TEXT_COMMAND
+                                putExtra(WakeWordService.EXTRA_COMMAND_TEXT, skill.goal)
+                            }
+                        )
+                    },
+                    onDeleteSkill = { skill ->
+                        savedSkills = savedSkills.filterNot { it.id == skill.id }
+                        com.example.furyai.data.SavedSkillStore.save(context, savedSkills)
+                    },
                     onClearLogs = { FuryStateHolder.clearLogs() }
                 )
 
@@ -254,6 +284,24 @@ fun FuryAiApp() {
                         prefs.customEndpoint = customEndpoint
                         prefs.customModel = customModel
                         prefs.customKey = customKey
+                    },
+                    schedules = schedules,
+                    onAddSchedule = { hour, minute, task ->
+                        val schedule = FurySchedule(hour = hour, minute = minute, task = task)
+                        schedules = schedules + schedule
+                        ScheduledTaskStore.save(context, schedules)
+                        ScheduledTaskStore.arm(context, schedule)
+                    },
+                    onToggleSchedule = { schedule, enabled ->
+                        val updated = schedule.copy(enabled = enabled)
+                        schedules = schedules.map { if (it.id == schedule.id) updated else it }
+                        ScheduledTaskStore.save(context, schedules)
+                        ScheduledTaskStore.arm(context, updated)
+                    },
+                    onRemoveSchedule = { schedule ->
+                        schedules = schedules.filterNot { it.id == schedule.id }
+                        ScheduledTaskStore.save(context, schedules)
+                        ScheduledTaskStore.disarm(context, schedule.id)
                     },
                     onSpeechRateChange = {
                         speechRate = it

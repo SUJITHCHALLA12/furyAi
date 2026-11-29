@@ -47,6 +47,10 @@ fun SettingsScreen(
     customModel: String,
     customKey: String,
     onSaveModelConfig: (String, String, String, String, String) -> Unit,
+    schedules: List<com.example.furyai.data.FurySchedule>,
+    onAddSchedule: (Int, Int, String) -> Unit,
+    onToggleSchedule: (com.example.furyai.data.FurySchedule, Boolean) -> Unit,
+    onRemoveSchedule: (com.example.furyai.data.FurySchedule) -> Unit,
     onSpeechRateChange: (Float) -> Unit,
     onFollowUpToggle: (Boolean) -> Unit,
     onRequestMic: () -> Unit,
@@ -228,6 +232,95 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = if (testSucceeded) FuryColors.Emerald else FuryColors.Amber
                 )
+            }
+        }
+
+        SettingsCard(title = "Scheduled Tasks") {
+            Text(
+                text = "Daily tasks Fury runs at a set time. They go through the same " +
+                    "safety gates as typed commands — anything needing approval waits " +
+                    "for you and is denied if unanswered. Scheduling never approves " +
+                    "an action by itself.",
+                style = MaterialTheme.typography.bodySmall,
+                color = FuryColors.TextMuted
+            )
+
+            if (schedules.isEmpty()) {
+                Text(
+                    text = "No schedules yet.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = FuryColors.TextMuted
+                )
+            }
+            schedules.forEach { schedule ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text(
+                            text = String.format("%02d:%02d", schedule.hour, schedule.minute),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = FuryColors.TextPrimary
+                        )
+                        Text(
+                            text = schedule.task,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = FuryColors.TextMuted
+                        )
+                    }
+                    Switch(
+                        checked = schedule.enabled,
+                        onCheckedChange = { onToggleSchedule(schedule, it) }
+                    )
+                    OutlinedButton(onClick = { onRemoveSchedule(schedule) }) {
+                        Text("Remove")
+                    }
+                }
+            }
+
+            var newHour by remember { mutableStateOf("") }
+            var newMinute by remember { mutableStateOf("") }
+            var newTask by remember { mutableStateOf("") }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = newHour,
+                    onValueChange = { newHour = it.filter { c -> c.isDigit() }.take(2) },
+                    label = { Text("HH") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                OutlinedTextField(
+                    value = newMinute,
+                    onValueChange = { newMinute = it.filter { c -> c.isDigit() }.take(2) },
+                    label = { Text("MM") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            OutlinedTextField(
+                value = newTask,
+                onValueChange = { newTask = it },
+                label = { Text("Task for Fury") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedButton(
+                onClick = {
+                    val h = newHour.toIntOrNull()
+                    val m = newMinute.toIntOrNull()
+                    if (h != null && m != null && h in 0..23 && m in 0..59 && newTask.isNotBlank()) {
+                        onAddSchedule(h, m, newTask.trim())
+                        newHour = ""
+                        newMinute = ""
+                        newTask = ""
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Add schedule")
             }
         }
 

@@ -34,13 +34,24 @@ data class FuryConfirmation(
     val draftText: String = ""
 )
 
+/**
+ * The trace of the most recent run (issue #19): the goal plus the executed
+ * steps as action kinds with their target label or package. Typed text,
+ * screenshots and secrets are never recorded here.
+ */
+data class FuryRunTrace(
+    val goal: String,
+    val steps: List<String> = emptyList()
+)
+
 data class FuryUiState(
     val isArmed: Boolean = false,
     val phase: FuryPhase = FuryPhase.DISARMED,
     val currentGoal: String = "",
     val lastSpoken: String = "Arm furyAi and say \"Fury\" when you need me, boss.",
     val logs: List<FuryLogEntry> = emptyList(),
-    val pendingConfirmation: FuryConfirmation? = null
+    val pendingConfirmation: FuryConfirmation? = null,
+    val lastRunTrace: FuryRunTrace? = null
 )
 
 object FuryStateHolder {
@@ -77,6 +88,10 @@ object FuryStateHolder {
 
     fun clearLogs() {
         _state.update { it.copy(logs = emptyList()) }
+    }
+
+    fun setLastRunTrace(trace: FuryRunTrace) {
+        _state.update { it.copy(lastRunTrace = trace) }
     }
 
     // The on-screen Allow/Deny card and the spoken confirmation race on this deferred:

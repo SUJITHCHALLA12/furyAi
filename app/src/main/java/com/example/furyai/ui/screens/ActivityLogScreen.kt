@@ -15,11 +15,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.furyai.data.FuryLogEntry
+import com.example.furyai.data.FuryRunTrace
+import com.example.furyai.data.FurySkill
 import com.example.furyai.ui.theme.FuryColors
 
 @Composable
 fun ActivityLogScreen(
     logs: List<FuryLogEntry>,
+    lastRunTrace: FuryRunTrace?,
+    savedSkills: List<FurySkill>,
+    onSaveTraceAsSkill: () -> Unit,
+    onRunSkill: (FurySkill) -> Unit,
+    onDeleteSkill: (FurySkill) -> Unit,
     onClearLogs: () -> Unit
 ) {
     Column(
@@ -56,6 +63,76 @@ fun ActivityLogScreen(
         }
 
         Spacer(Modifier.height(16.dp))
+
+        if (lastRunTrace != null && lastRunTrace.steps.isNotEmpty()) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                color = FuryColors.Surface,
+                border = BorderStroke(1.dp, FuryColors.Border)
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "LAST RUN — ${lastRunTrace.goal}",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = FuryColors.Amber
+                    )
+                    Text(
+                        text = lastRunTrace.steps.joinToString(" → "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = FuryColors.TextMuted
+                    )
+                    OutlinedButton(onClick = onSaveTraceAsSkill) {
+                        Text("Save as reusable skill")
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+
+        if (savedSkills.isNotEmpty()) {
+            Text(
+                text = "Saved skills",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = FuryColors.TextPrimary
+            )
+            Spacer(Modifier.height(8.dp))
+            savedSkills.forEach { skill ->
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    color = FuryColors.Surface,
+                    border = BorderStroke(1.dp, FuryColors.Border)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = skill.goal,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = FuryColors.TextPrimary
+                        )
+                        Text(
+                            text = skill.steps.joinToString(" → "),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = FuryColors.TextMuted
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = { onRunSkill(skill) }) { Text("Run") }
+                            OutlinedButton(onClick = { onDeleteSkill(skill) }) { Text("Delete") }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+            }
+        }
 
         if (logs.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

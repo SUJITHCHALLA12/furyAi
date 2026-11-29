@@ -65,6 +65,9 @@ dependencies {
     // On-device wake word engine ("Fury" custom .ppn model)
     implementation("ai.picovoice:porcupine-android:4.0.2")
 
+    // Scheduled tasks (issue #18): WorkManager fires the normal command path
+    implementation("androidx.work:work-runtime-ktx:2.9.0")
+
     // Planner networking & JSON
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")

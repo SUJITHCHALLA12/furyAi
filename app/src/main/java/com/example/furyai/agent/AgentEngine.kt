@@ -10,6 +10,7 @@ import com.example.furyai.accessibility.AutopilotAccessibilityService
 import com.example.furyai.accessibility.ScreenCapture
 import com.example.furyai.data.FuryConfirmation
 import com.example.furyai.data.FuryPhase
+import com.example.furyai.data.FuryRunTrace
 import com.example.furyai.data.FuryPrefs
 import com.example.furyai.data.FuryStateHolder
 import kotlinx.coroutines.CompletableDeferred
@@ -180,6 +181,7 @@ class AgentEngine(
         FuryStateHolder.setPhase(FuryPhase.EXECUTING)
         FuryStateHolder.consumeTakeControlRequest() // drop any stale press from before this run
         val history = mutableListOf<String>()
+        val executedSteps = mutableListOf<String>()
         // The send being composed: who it goes to, and the text typed. Shown on the confirm card.
         var draftTo = ""
         var draftText = ""
@@ -288,6 +290,17 @@ class AgentEngine(
                 }
                 history.add("The user approved the action.")
             }
+
+            // Issue #19: record the step about to execute — kind and target only,
+            // never the typed text — so the owner can save the run as a skill.
+            val traceStep = buildString {
+                append(decision.action)
+                val target = decision.label?.takeIf { it.isNotBlank() }
+                    ?: decision.packageName?.takeIf { it.isNotBlank() }
+                if (target != null) append(" · ").append(target)
+            }
+            executedSteps.add(traceStep)
+            FuryStateHolder.setLastRunTrace(FuryRunTrace(userGoal, executedSteps.toList()))
 
             decision.to?.takeIf { it.isNotBlank() }?.let { draftTo = it }
             when (decision.action) {
