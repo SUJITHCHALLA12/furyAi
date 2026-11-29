@@ -32,8 +32,8 @@ Implemented in `ui/screens/FuryCoreScreen.kt`.
   is discarded before execution.
 - A pending confirmation card shows the prompt and, when supplied by the planner, the
   recipient and message draft. Allow and Deny answer the active confirmation.
-- `EdgeOrbOverlay` is a separate floating wake handle while the service is armed. It is not
-  a floating Allow/Deny/Stop control capsule.
+- `EdgeOrbOverlay` is the floating wake handle. `RunCapsuleOverlay` shows live task status
+  and Allow, Deny, Take control and Stop controls while the service is armed.
 
 ## Activity
 
@@ -42,15 +42,18 @@ Implemented in `ui/screens/ActivityLogScreen.kt`.
 - Displays up to 100 in-memory events with category, timestamp, title, and optional detail.
 - Clear removes the current in-memory list.
 - These events are not persistent run history or JSONL audit files. Some entries include
-  action labels and short planner or service details; raw command text is not currently
-  added by the service's event calls.
+  action labels and short planner or service details. Successful planner action entries
+  include request latency, approximate screenshot size and token counts when returned by
+  the provider. Raw command text, screenshots and API keys are not added to event details.
 
 ## Setup
 
 Implemented in `ui/screens/SettingsScreen.kt`.
 
-- Stores Picovoice and Gemini keys, with show/hide and Save controls.
-- Tests the currently saved Gemini key with a small request to the fixed Gemini endpoint.
+- Configures Gemini or an OpenAI-compatible planner; stores provider/model/endpoint settings
+  and keys with show/hide and Save controls. Gemini and custom endpoint keys are encrypted
+  when AndroidX EncryptedSharedPreferences is available, with a plain app-private fallback.
+- Tests the selected provider with a small request.
 - Controls speech rate and the optional post-task gratitude follow-up.
 - Links to Android Accessibility settings and app settings.
 - Shows microphone, Accessibility, and capture readiness. Android 10 (API 29) requests a
@@ -70,17 +73,17 @@ Implemented in `ui/screens/SettingsScreen.kt`.
 - Banking/authenticator/crypto targets are blocked; recognized browser targets hand off;
   unknown foreground apps, password fields, and sensitive screen text require takeover;
   sensitive actions require confirmation.
-- Stop listening is available from the foreground notification. Take control is exposed in
-  Fury Core. The current app does not provide an always-visible floating Stop/Resume
-  capsule.
-- The planner endpoint/model are fixed in `AgentEngine`; the Gemini key is stored by
+- The run capsule provides Allow/Deny, Take control and Stop. Stop is also available from
+  the foreground notification and cancels the active run before disarming the service.
+- Successful planner responses add latency, approximate frame size and provider token use
+  to the in-memory Activity feed when the provider reports those figures.
+- Provider endpoint and model settings are held in `FuryPrefs`; keys are stored by
   `FuryPrefs` using EncryptedSharedPreferences when available, with a legacy/plain
   SharedPreferences fallback.
 
 ## Verification status
 
-`:app:assembleDebug` and `:app:lintDebug` have passed in the current workspace using JDK 21.
-Lint reports non-fatal warnings. Unit tests and device behavior have not been re-run in this
-work session. Android
-10 MediaProjection, Android 11+ screenshot capture, accessibility gestures, wake-word
+`:app:assembleDebug`, `:app:lintDebug`, and `:app:testDebugUnitTest` passed in the current
+workspace using JDK 21 on 2026-11-29. Lint reports non-fatal warnings. Android 10
+MediaProjection, Android 11+ screenshot capture, accessibility gestures, wake-word
 recognition, overlay behavior, and MIUI background survival still require device checks.

@@ -28,7 +28,10 @@ import com.example.furyai.data.FuryUiState
  * Needs the "display over other apps" permission; without it the capsule simply
  * never shows and the in-app controls remain the fallback.
  */
-class RunCapsuleOverlay(context: Context) {
+class RunCapsuleOverlay(
+    context: Context,
+    private val onStop: () -> Unit
+) {
 
     private val app = context.applicationContext
     private val windowManager = app.getSystemService(WindowManager::class.java)
@@ -94,9 +97,9 @@ class RunCapsuleOverlay(context: Context) {
                 FuryStateHolder.requestTakeControl()
             })
             addView(makeButton("Stop", 0xFFFF8A80.toInt()) {
-                // Deny anything pending, then stop the run at its next checkpoint.
+                // Resolve approval safely, then cancel the listener/task and any in-flight call.
                 FuryStateHolder.answerConfirmation(false)
-                FuryStateHolder.requestTakeControl()
+                onStop()
             })
         }
         layout.addView(controlRow)

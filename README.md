@@ -2,9 +2,10 @@
 
 Fury is an Android voice and text autopilot for personal, one-off tasks. You give it a
 plain-language instruction; it reads the current screen and proposes one action at a time.
-The Android app runs the control loop on the phone and sends screen context to Google's
-Gemini API for planning. Fury does not use a Fury-operated server. ADB is optional for
-developer installation and is never needed at runtime.
+The Android app runs the control loop on the phone and sends screen context to the selected
+Gemini or owner-configured OpenAI-compatible endpoint for planning. Fury does not use a
+Fury-operated server. ADB is optional for developer installation and is never needed at
+runtime.
 
 The app is Kotlin with Jetpack Compose. It targets Android 10 (API 29) and newer. The
 intended first device is the Redmi 9i with MIUI; device behavior is not considered verified
@@ -20,17 +21,21 @@ until the acceptance steps below have been completed on that phone.
   for commands and spoken confirmation, and Android TextToSpeech replies.
 - **Accessibility:** reads visible UI nodes, taps, types, swipes, presses Back/Home, launches
   apps and performs one planner action per step.
+- **Run controls:** a floating capsule shows live status and provides Allow, Deny, Take
+  control and Stop while the service is armed. Overlay behavior needs device verification.
 - **Screen capture:** Android 10 uses a user-approved MediaProjection foreground service;
   Android 11 and newer use the Accessibility screenshot API.
 - **Safety gates:** blocked app targets, browser handoff, fail-closed behavior when the
   foreground app is unknown, takeover for password/sensitive screens, and human confirmation
   for sensitive actions. Password fields are refused by both the gate and the typing service.
-- **Setup:** stores Gemini and Picovoice keys, tests the saved Gemini key, links to system
-  permissions, and controls speech speed and the optional post-task gratitude window.
+- **Setup:** configures Gemini or an OpenAI-compatible endpoint, stores planner and Picovoice
+  keys, tests the selected provider, links to system permissions, and controls speech speed
+  and the optional post-task gratitude window.
 - **Activity:** shows up to 100 recent process-memory events. It is not persistent run
-  history or an audit log.
+  history or an audit log. Planner events report latency, approximate screenshot size and
+  provider token counts when available; prompts and screenshots are not saved.
 - **App-specific UI notes:** optional owner-maintained Markdown files are loaded only for an
-  exact foreground package match and supplied as advisory context to Gemini. Notes are
+  exact foreground package match and supplied as advisory context to the selected planner. Notes are
   capped at 4,000 characters and cannot override the deterministic safety gates.
 
 The supported planner actions are `launch`, `tap`, `type`, `swipe`, `back`, `home`,
@@ -80,11 +85,11 @@ ADB is only an optional developer install tool. The app does not use ADB at runt
 3. On Android 10, tap **Allow** for Screen capture and accept Android's MediaProjection
    prompt. Capture permission is session-scoped and must be granted again after the capture
    service/process stops. Android 11+ uses Accessibility screenshots instead.
-4. Allow **Display over other apps** if you want the floating edge wake handle. Fury does not
-   currently read this setting as a readiness check.
-5. Enter and save a Gemini API key, then select **Test connection**. The planner uses the
-   fixed `gemini-2.5-flash` model and Google's Generative Language API endpoint; there is no
-   model or endpoint selector in the current UI.
+4. Allow **Display over other apps** for the floating wake handle and run-control capsule.
+   Fury does not currently read this setting as a readiness check.
+5. Choose Gemini or the OpenAI-compatible provider in Setup. Enter its model and API key;
+   for the custom provider, also enter its endpoint. Select **Test connection** for the
+   selected provider. Gemini defaults to `gemini-2.5-flash`.
 6. For hands-free wake, enter a Picovoice AccessKey and place your own licensed
    `fury_android.ppn` model at `app/src/main/assets/fury_android.ppn`. The model is not
    included. Without it, use the manual Wake Fury control or typed command entry.
@@ -117,11 +122,11 @@ install. The app does not have an in-app notes editor.
   payment-card details.
 - Sensitive actions require approval. The spoken question and the in-app Allow/Deny card
   race; the first answer decides. Silence or a negative spoken answer denies the action.
-  The card is visible in Fury Core, not as a floating overlay.
+  Allow/Deny is available in Fury Core and the floating capsule.
 - **Take control** stops before the next action, or discards a planner response that arrives
-  while a request is in flight. **Stop listening** is available from Fury's foreground
-  notification. There is no always-visible floating Stop/Resume capsule.
-- Screen text and screenshots are sent to Google's Gemini endpoint for planning. API keys
+  while a request is in flight. **Stop** is available from the capsule and foreground
+  notification; it cancels the active run and disarms the listener.
+- Screen text and screenshots are sent to the selected provider for planning. API keys
   are stored in app-private preferences using AndroidX EncryptedSharedPreferences when it
   is available. Current code falls back to plain app-private SharedPreferences if encrypted
   storage cannot be opened; that fallback is not encrypted.
@@ -133,11 +138,12 @@ install. The app does not have an in-app notes editor.
 
 ## Verification status
 
-The current workspace built the debug APK and passed `:app:lintDebug` with JDK 21 on
-2026-11-29. Lint still reports non-fatal warnings. The JVM test suite and physical-device
-acceptance checks have not been run in this work session. Test Android 10 MediaProjection,
-Android 11+ screenshots, accessibility gestures and typing, app launching, confirmation,
-stop behavior, wake accuracy and MIUI background survival on the target phone. See
+The current workspace built the debug APK, passed `:app:lintDebug`, and passed
+`:app:testDebugUnitTest` with JDK 21 on 2026-11-29. Lint still reports non-fatal warnings.
+Physical-device acceptance checks have not been run; no Android device is currently
+connected. Test Android 10 MediaProjection, Android 11+ screenshots, accessibility gestures
+and typing, app launching, confirmation, stop behavior, wake accuracy and MIUI background
+survival on the target phone. See
 [`PHASE-PLAN.md`](PHASE-PLAN.md) for the test ladder and acceptance criteria.
 
 ## Release signing

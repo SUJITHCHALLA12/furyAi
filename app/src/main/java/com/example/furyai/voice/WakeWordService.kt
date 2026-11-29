@@ -98,8 +98,7 @@ class WakeWordService : Service() {
 
         // The listening notification's Stop action ends everything, like disarming.
         if (intent?.action == ACTION_STOP) {
-            listenJob?.cancel()
-            stopSelf()
+            stopFury()
             return START_NOT_STICKY
         }
 
@@ -116,7 +115,7 @@ class WakeWordService : Service() {
             val engine = agent ?: AgentEngine(this, prefs).also { agent = it }
             FuryStateHolder.setArmed(true)
             edgeOrb = EdgeOrbOverlay(this) { manualWakeRequested = true }.also { it.show() }
-            val capsule = RunCapsuleOverlay(this)
+            val capsule = RunCapsuleOverlay(this) { stopFury() }
             runCapsule = capsule
             capsuleJob = scope.launch {
                 FuryStateHolder.state.collect { capsule.update(it) }
@@ -373,6 +372,13 @@ class WakeWordService : Service() {
         getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
     }
 
+    /** Stops listening and cancels the active task, including its provider request. */
+    private fun stopFury() {
+        FuryStateHolder.answerConfirmation(false)
+        listenJob?.cancel()
+        stopSelf()
+    }
+
     private fun buildNotification(status: String, listening: Boolean = false): Notification {
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle(if (listening) "Fury is listening" else "furyAi")
@@ -407,6 +413,7 @@ class WakeWordService : Service() {
     override fun onDestroy() {
         // Cancel the loop only. Porcupine is freed in the loop's own finally block.
         listenJob?.cancel()
+        FuryStateHolder.answerConfirmation(false)
         capsuleJob?.cancel()
         agent?.shutdown()
         edgeOrb?.hide()
