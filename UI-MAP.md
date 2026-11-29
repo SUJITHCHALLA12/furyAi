@@ -45,6 +45,10 @@ Implemented in `ui/screens/ActivityLogScreen.kt`.
   action labels and short planner or service details. Successful planner action entries
   include request latency, approximate screenshot size and token counts when returned by
   the provider. Raw command text, screenshots and API keys are not added to event details.
+- The last run shows action kinds and can be saved only after the owner writes a reusable
+  goal. Saved skills can be reviewed, edited and deleted; running one sends that goal through
+  the live planner and gates. Common credential terms and 4–19 digit-like values are blocked
+  by a conservative goal check.
 
 ## Setup
 

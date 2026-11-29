@@ -291,14 +291,12 @@ class AgentEngine(
                 history.add("The user approved the action.")
             }
 
-            // Issue #19: record the step about to execute — kind and target only,
-            // never the typed text — so the owner can save the run as a skill.
-            val traceStep = buildString {
-                append(decision.action)
-                val target = decision.label?.takeIf { it.isNotBlank() }
-                    ?: decision.packageName?.takeIf { it.isNotBlank() }
-                if (target != null) append(" · ").append(target)
-            }
+            // Issue #19: record only the action kind and an app package, never
+            // model-supplied screen labels or typed values that could be private.
+            val traceStep = decision.packageName
+                ?.takeIf { decision.action == "launch" && it.isNotBlank() }
+                ?.let { "${decision.action} · $it" }
+                ?: decision.action
             executedSteps.add(traceStep)
             FuryStateHolder.setLastRunTrace(FuryRunTrace(userGoal, executedSteps.toList()))
 

@@ -9,6 +9,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material3.*
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -17,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import com.example.furyai.data.FuryLogEntry
 import com.example.furyai.data.FuryRunTrace
 import com.example.furyai.data.FurySkill
+import com.example.furyai.data.SavedSkillStore
 import com.example.furyai.ui.theme.FuryColors
 
 @Composable
@@ -24,11 +29,17 @@ fun ActivityLogScreen(
     logs: List<FuryLogEntry>,
     lastRunTrace: FuryRunTrace?,
     savedSkills: List<FurySkill>,
-    onSaveTraceAsSkill: () -> Unit,
+    onSaveTraceAsSkill: (FuryRunTrace, String) -> Unit,
     onRunSkill: (FurySkill) -> Unit,
+    onEditSkill: (FurySkill, String) -> Unit,
     onDeleteSkill: (FurySkill) -> Unit,
     onClearLogs: () -> Unit
 ) {
+    var saveTraceDialog by remember { mutableStateOf(false) }
+    var reusableGoal by remember { mutableStateOf("") }
+    var editingSkill by remember { mutableStateOf<FurySkill?>(null) }
+    var editedGoal by remember { mutableStateOf("") }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -48,7 +59,7 @@ fun ActivityLogScreen(
                     color = FuryColors.TextPrimary
                 )
                 Text(
-                    text = "Live voice transcripts & screen actions",
+                    text = "Recent task events and screen actions",
                     style = MaterialTheme.typography.bodySmall,
                     color = FuryColors.TextMuted
                 )
@@ -86,7 +97,10 @@ fun ActivityLogScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = FuryColors.TextMuted
                     )
-                    OutlinedButton(onClick = onSaveTraceAsSkill) {
+                    OutlinedButton(onClick = {
+                        reusableGoal = ""
+                        saveTraceDialog = true
+                    }) {
                         Text("Save as reusable skill")
                     }
                 }
@@ -124,8 +138,22 @@ fun ActivityLogScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = FuryColors.TextMuted
                         )
+                        if (!SavedSkillStore.isGoalSafe(skill.goal)) {
+                            Text(
+                                text = "Edit this goal to remove possible credentials or codes before reuse.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = FuryColors.Crimson
+                            )
+                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = { onRunSkill(skill) }) { Text("Run") }
+                            Button(
+                                onClick = { onRunSkill(skill) },
+                                enabled = SavedSkillStore.isGoalSafe(skill.goal)
+                            ) { Text("Run") }
+                            OutlinedButton(onClick = {
+                                editingSkill = skill
+                                editedGoal = skill.goal
+                            }) { Text("Edit") }
                             OutlinedButton(onClick = { onDeleteSkill(skill) }) { Text("Delete") }
                         }
                     }
@@ -152,6 +180,73 @@ fun ActivityLogScreen(
                 }
             }
         }
+    }
+
+    if (saveTraceDialog && lastRunTrace != null) {
+        AlertDialog(
+            onDismissRequest = { saveTraceDialog = false },
+            title = { Text("Review reusable task") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Write a reusable goal in your own words. The original task is not copied. Leave out passwords, codes and other private values.")
+                    OutlinedTextField(
+                        value = reusableGoal,
+                        onValueChange = { reusableGoal = it.take(1000) },
+                        label = { Text("Reusable goal") },
+                        singleLine = false
+                    )
+                    Text("Recorded actions: ${lastRunTrace.steps.joinToString(" → ")}")
+                    if (reusableGoal.isNotBlank() && !SavedSkillStore.isGoalSafe(reusableGoal)) {
+                        Text("Remove possible credentials or number codes before saving.", color = FuryColors.Crimson)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = SavedSkillStore.isGoalSafe(reusableGoal),
+                    onClick = {
+                        onSaveTraceAsSkill(lastRunTrace, reusableGoal.trim())
+                        saveTraceDialog = false
+                    }
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { saveTraceDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    editingSkill?.let { skill ->
+        AlertDialog(
+            onDismissRequest = { editingSkill = null },
+            title = { Text("Edit reusable goal") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Review the goal and remove private values before reusing it.")
+                    OutlinedTextField(
+                        value = editedGoal,
+                        onValueChange = { editedGoal = it.take(1000) },
+                        label = { Text("Reusable goal") },
+                        singleLine = false
+                    )
+                    if (editedGoal.isNotBlank() && !SavedSkillStore.isGoalSafe(editedGoal)) {
+                        Text("Remove possible credentials or number codes before saving.", color = FuryColors.Crimson)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = SavedSkillStore.isGoalSafe(editedGoal),
+                    onClick = {
+                        onEditSkill(skill, editedGoal.trim())
+                        editingSkill = null
+                    }
+                ) { Text("Save changes") }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingSkill = null }) { Text("Cancel") }
+            }
+        )
     }
 }
 

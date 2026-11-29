@@ -34,6 +34,10 @@ until the acceptance steps below have been completed on that phone.
 - **Activity:** shows up to 100 recent process-memory events. It is not persistent run
   history or an audit log. Planner events report latency, approximate screenshot size and
   provider token counts when available; prompts and screenshots are not saved.
+- **Reusable skills:** after a run, the owner can review its action kinds, write a reusable
+  goal in their own words, and save it. Saved skills can be edited or deleted; reuse submits
+  the goal to the live planner and safety gates again. Common credential terms and numeric
+  codes are blocked by a conservative check, but owners must still review saved text.
 - **App-specific UI notes:** optional owner-maintained Markdown files are loaded only for an
   exact foreground package match and supplied as advisory context to the selected planner. Notes are
   capped at 4,000 characters and cannot override the deterministic safety gates.
@@ -133,6 +137,9 @@ install. The app does not have an in-app notes editor.
 - Android backup is disabled and cleartext network traffic is disabled in the manifest.
 - Activity entries exist in memory only and do not persist across process death. Current
   event calls do not save screenshots, API keys or raw command text.
+- Saved skills persist their owner-written goal and action-kind trace in app-private
+  preferences. They do not store the original task, typed values or screenshots. Review the
+  goal before saving and each time before reuse.
 - Package checks cannot recognize every sensitive app or web service. The app's package
   list and screen-word rules are not a guarantee that every risky screen will be detected.
 

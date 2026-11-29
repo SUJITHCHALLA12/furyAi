@@ -226,10 +226,10 @@ fun FuryAiApp() {
                     logs = uiState.logs,
                     lastRunTrace = uiState.lastRunTrace,
                     savedSkills = savedSkills,
-                    onSaveTraceAsSkill = {
-                        uiState.lastRunTrace?.let { trace ->
+                    onSaveTraceAsSkill = { trace, reviewedGoal ->
+                        if (com.example.furyai.data.SavedSkillStore.isGoalSafe(reviewedGoal)) {
                             val skill = com.example.furyai.data.FurySkill(
-                                goal = trace.goal,
+                                goal = reviewedGoal.trim(),
                                 steps = trace.steps
                             )
                             savedSkills = savedSkills + skill
@@ -243,6 +243,14 @@ fun FuryAiApp() {
                                 putExtra(WakeWordService.EXTRA_COMMAND_TEXT, skill.goal)
                             }
                         )
+                    },
+                    onEditSkill = { skill, reviewedGoal ->
+                        if (com.example.furyai.data.SavedSkillStore.isGoalSafe(reviewedGoal)) {
+                            savedSkills = savedSkills.map {
+                                if (it.id == skill.id) it.copy(goal = reviewedGoal.trim()) else it
+                            }
+                            com.example.furyai.data.SavedSkillStore.save(context, savedSkills)
+                        }
                     },
                     onDeleteSkill = { skill ->
                         savedSkills = savedSkills.filterNot { it.id == skill.id }
