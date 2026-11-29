@@ -76,6 +76,8 @@ class WakeWordService : Service() {
     private val textQueue = Channel<String>(Channel.UNLIMITED)
 
     private var listenJob: Job? = null
+    private var capsuleJob: Job? = null
+    private var runCapsule: RunCapsuleOverlay? = null
     private var agent: AgentEngine? = null
     private var edgeOrb: EdgeOrbOverlay? = null
     private var wakeLock: PowerManager.WakeLock? = null
@@ -114,6 +116,11 @@ class WakeWordService : Service() {
             val engine = agent ?: AgentEngine(this, prefs).also { agent = it }
             FuryStateHolder.setArmed(true)
             edgeOrb = EdgeOrbOverlay(this) { manualWakeRequested = true }.also { it.show() }
+            val capsule = RunCapsuleOverlay(this)
+            runCapsule = capsule
+            capsuleJob = scope.launch {
+                FuryStateHolder.state.collect { capsule.update(it) }
+            }
             listenJob = scope.launch { runFuryLoop(engine) }
         }
         return START_STICKY
@@ -400,9 +407,12 @@ class WakeWordService : Service() {
     override fun onDestroy() {
         // Cancel the loop only. Porcupine is freed in the loop's own finally block.
         listenJob?.cancel()
+        capsuleJob?.cancel()
         agent?.shutdown()
         edgeOrb?.hide()
         edgeOrb = null
+        runCapsule?.hide()
+        runCapsule = null
         wakeLock?.let { if (it.isHeld) it.release() }
         wakeLock = null
         scope.cancel()
