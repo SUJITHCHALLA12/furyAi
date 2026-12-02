@@ -29,18 +29,21 @@ jobs:
           chmod +x gradlew
           ./gradlew :app:testDebugUnitTest --stacktrace
 
-      - name: Build signed release APK
+      - name: Build signed release APK and AAB
         env:
           KEYSTORE_FILE: ${{ runner.temp }}/fury-release.keystore
-          KEYSTORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew :app:assembleRelease --stacktrace
+          ./gradlew :app:assembleRelease :app:bundleRelease --stacktrace
 
       - name: Prepare APK asset
         run: cp app/build/outputs/apk/release/app-release.apk furyai.apk
+
+      - name: Prepare AAB asset
+        run: cp app/build/outputs/bundle/release/app-release.aab furyai.aab
 
       - name: Prepare source asset
         run: git archive --format=zip -o furyai-source.zip HEAD
@@ -53,9 +56,11 @@ jobs:
           body: |
             Fury (furyAi) - standalone Android autopilot.
             Install furyai.apk on Android 10+ (minSdk 29).
+            Android App Bundle for Play Store upload: furyai.aab
             Signed release build from the main branch, published automatically by CI. Updates install over previous versions.
             Source code of this exact build: furyai-source.zip
           files: |
             furyai.apk
+            furyai.aab
             furyai-source.zip
           make_latest: true
