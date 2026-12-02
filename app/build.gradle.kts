@@ -119,7 +119,7 @@ afterEvaluate {
                 artifactId = "furyai"
                 version = "1.0." + (System.getenv("GITHUB_RUN_NUMBER") ?: "1")
                 artifact(layout.buildDirectory.file("outputs/bundle/release/app-release.aab").get().asFile) {
-                    builtBy("bundleRelease")
+                    builtBy(tasks.named("bundleRelease"))
                 }
             }
         }
