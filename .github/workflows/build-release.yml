@@ -70,4 +70,4 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           USERNAME: ${{ github.actor }}
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: ./gradlew :app:publishReleaseAabPublicationToGitHubPackagesRepository --stacktrace --info
+        run: ./gradlew :app:publishReleaseAabPublicationToGitHubPackagesRepository --stacktrace 
