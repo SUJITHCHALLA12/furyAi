@@ -128,13 +128,11 @@ afterEvaluate {
                 // GitHub Packages associates a Maven package with a repo via
                 // the POM's distributionManagement repository URL — without
                 // it, accepted uploads never surface as a listed package.
-                pom {
-                    distributionManagement {
-                        repository {
-                            id = "GitHubPackages"
-                            url = "https://maven.pkg.github.com/sujithchalla12/furyAi"
-                        }
-                    }
+                pom.withXml {
+                    val distMgmt = asNode().appendNode("distributionManagement")
+                    val repoNode = distMgmt.appendNode("repository")
+                    repoNode.appendNode("id", "GitHubPackages")
+                    repoNode.appendNode("url", "https://maven.pkg.github.com/sujithchalla12/furyAi")
                 }
             }
         }
