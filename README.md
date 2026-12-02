@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="Fury%20logo.png" alt="Fury logo" width="240">
+</p>
+
 # Fury
 
 Fury is an Android voice and text autopilot for personal, one-off tasks. You give it a
