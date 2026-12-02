@@ -1,6 +1,7 @@
 package com.example.furyai.ui.screens
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -23,6 +24,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -32,6 +34,9 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.example.furyai.R
 import kotlinx.coroutines.delay
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.random.Random
 import kotlinx.coroutines.launch
 
 /** The opening screen uses the shipped Fury logo, with its mechanical tracks unlocking. */
@@ -39,6 +44,23 @@ import kotlinx.coroutines.launch
 fun FurySplashScreen(onFinished: () -> Unit) {
     val scope = rememberCoroutineScope()
     val fade = remember { Animatable(1f) }
+    val glow = remember { Animatable(0.25f) }
+    val flash = remember { Animatable(0f) }
+    val embers = remember { Animatable(0f) }
+    val emblemScale = remember { Animatable(1f) }
+    val emberSeeds = remember {
+        val rng = Random(20261202)
+        List(18) {
+            EmberSeed(
+                angle = rng.nextFloat() * 360f,
+                distance = 0.15f + rng.nextFloat() * 0.10f,
+                rise = 0.14f + rng.nextFloat() * 0.22f,
+                drift = -0.04f + rng.nextFloat() * 0.08f,
+                radius = 0.006f + rng.nextFloat() * 0.007f,
+                warm = rng.nextInt(3)
+            )
+        }
+    }
     val rotations = rememberInfiniteTransition(label = "fury-lock-rings")
     val outer by rotations.animateFloat(
         initialValue = 0f,
@@ -66,7 +88,16 @@ fun FurySplashScreen(onFinished: () -> Unit) {
     )
 
     LaunchedEffect(Unit) {
-        delay(2300)
+        // The tracks spin first; then the eye flames up; then fade in the app.
+        delay(1500)
+        launch { glow.animateTo(1f, tween(500, easing = FastOutSlowInEasing)) }
+        launch { flash.animateTo(1f, tween(800, easing = LinearEasing)) }
+        launch { embers.animateTo(1f, tween(900, easing = LinearEasing)) }
+        launch {
+            emblemScale.animateTo(1.05f, tween(260, easing = FastOutSlowInEasing))
+            emblemScale.animateTo(1f, tween(320, easing = FastOutSlowInEasing))
+        }
+        delay(950)
         fade.animateTo(0f, tween(350, easing = LinearEasing))
         onFinished()
     }
@@ -89,7 +120,11 @@ fun FurySplashScreen(onFinished: () -> Unit) {
         BoxWithConstraints(
             modifier = Modifier
                 .size(320.dp)
-                .graphicsLayerCompatAlpha(fade.value),
+                .graphicsLayer {
+                    scaleX = emblemScale.value
+                    scaleY = emblemScale.value
+                    alpha = fade.value
+                },
             contentAlignment = Alignment.Center
         ) {
             val logo: Painter = painterResource(R.drawable.fury_logo)
@@ -148,10 +183,58 @@ fun FurySplashScreen(onFinished: () -> Unit) {
                         }
                     }
                 }
+
+                // Flame-up: the eye ignites — glow surge, a flash ring, embers.
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color(0xFFFF8A00).copy(alpha = 0.55f * glow.value),
+                            Color(0xFFFF5A00).copy(alpha = 0.22f * glow.value),
+                            Color.Transparent
+                        ),
+                        center = c,
+                        radius = unit * (0.17f + 0.13f * glow.value)
+                    ),
+                    radius = unit * (0.17f + 0.13f * glow.value),
+                    center = c
+                )
+                if (flash.value in 0.01f..0.99f) {
+                    drawCircle(
+                        color = Color(0xFFFF7A00).copy(alpha = (1f - flash.value) * 0.8f),
+                        radius = unit * (0.15f + 0.38f * flash.value),
+                        center = c,
+                        style = Stroke(width = unit * 0.012f * (1f - flash.value) + 1f)
+                    )
+                }
+                if (embers.value in 0.01f..0.99f) {
+                    val p = embers.value
+                    emberSeeds.forEach { seed ->
+                        val a = Math.toRadians(seed.angle.toDouble())
+                        val startR = unit * seed.distance
+                        val x = c.x + startR * cos(a).toFloat() + unit * seed.drift * p
+                        val y = c.y + startR * sin(a).toFloat() - unit * seed.rise * p
+                        val color = when (seed.warm) {
+                            0 -> Color(0xFFFFB03A)
+                            1 -> Color(0xFFFF6A00)
+                            else -> Color(0xFFFFD76A)
+                        }
+                        drawCircle(
+                            color = color.copy(alpha = (1f - p) * 0.95f),
+                            radius = unit * seed.radius * (1f - p * 0.4f),
+                            center = androidx.compose.ui.geometry.Offset(x, y)
+                        )
+                    }
+                }
             }
         }
     }
 }
 
-private fun Modifier.graphicsLayerCompatAlpha(alpha: Float): Modifier =
-    graphicsLayer(alpha = alpha)
+private data class EmberSeed(
+    val angle: Float,
+    val distance: Float,
+    val rise: Float,
+    val drift: Float,
+    val radius: Float,
+    val warm: Int
+)
