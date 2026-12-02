@@ -1,3 +1,7 @@
+// Imported explicitly: in a Kotlin DSL script, `java.net.URL` does not
+// resolve (the `java` accessor shadows the package) and breaks the build.
+import java.net.URL
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -94,7 +98,7 @@ val downloadWakeModels = tasks.register("downloadWakeModels") {
         models.forEach { name ->
             val target = wakeModelDir.resolve(name)
             if (!target.exists()) {
-                target.writeBytes(java.net.URL("$base/$name").readBytes())
+                target.writeBytes(URL("$base/$name").readBytes())
             }
         }
     }
