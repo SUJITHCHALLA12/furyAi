@@ -165,6 +165,14 @@ fun FuryAiApp() {
         refreshSystemChecks()
     }
 
+    // Cinematic opening: rings unlock like a vault, the eye flames up,
+    // then the app fades in. Shows once per cold start; tap skips it.
+    var showSplash by remember { mutableStateOf(true) }
+    if (showSplash) {
+        com.example.furyai.ui.screens.FurySplashScreen(onFinished = { showSplash = false })
+        return
+    }
+
     Scaffold(
         containerColor = FuryColors.Background,
         bottomBar = {
