@@ -3,6 +3,7 @@
 import java.net.URL
 
 plugins {
+    id("maven-publish")
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -119,9 +120,6 @@ tasks.named("preBuild") { dependsOn(downloadWakeModels) }
 // in GitHub Actions (GITHUB_ACTIONS=true) or with -PpackagesPublish.
 val packagesPublishEnabled = System.getenv("GITHUB_ACTIONS") == "true" ||
     providers.gradleProperty("packagesPublish").isPresent
-if (packagesPublishEnabled) {
-    apply(plugin = "maven-publish")
-}
 afterEvaluate {
     if (packagesPublishEnabled) {
     publishing {
