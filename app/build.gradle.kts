@@ -124,6 +124,18 @@ afterEvaluate {
                 artifact(layout.buildDirectory.file("outputs/bundle/release/app-release.aab").get().asFile) {
                     builtBy(tasks.named("bundleRelease"))
                 }
+                // Pin this package to the furyAi repository in the POM itself:
+                // GitHub Packages associates a Maven package with a repo via
+                // the POM's distributionManagement repository URL — without
+                // it, accepted uploads never surface as a listed package.
+                pom {
+                    distributionManagement {
+                        repository {
+                            id = "GitHubPackages"
+                            url = "https://maven.pkg.github.com/sujithchalla12/furyAi"
+                        }
+                    }
+                }
             }
         }
         repositories {
