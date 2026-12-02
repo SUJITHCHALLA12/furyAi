@@ -490,13 +490,56 @@ private val geminiTestClient = OkHttpClient.Builder()
     .readTimeout(45, TimeUnit.SECONDS)
     .build()
 
+private const val TEST_MAX_ATTEMPTS = 3
+private const val TEST_RETRY_DELAY_MS = 1_500L
+
 /**
- * One minimal generateContent call ("ping") against the same endpoint and header
- * shape the planner uses. The key travels in a header and is never logged or shown.
+ * Runs a connection test, retrying when the provider answers 429/503 —
+ * those mean "busy, try again", not "your key is wrong", and Gemini in
+ * particular returns 503 for an overloaded model several times a day.
+ * A test that still lands on 503 after the retries says so plainly,
+ * instead of leaving the owner thinking the setup is broken.
+ * Blocking — call on a background dispatcher.
+ */
+private fun runConnectionTest(attempt: () -> Pair<GeminiTestResult, Int>): GeminiTestResult {
+    var last: GeminiTestResult? = null
+    var lastCode = -1
+    for (n in 1..TEST_MAX_ATTEMPTS) {
+        val (result, code) = attempt()
+        if (result.ok) return result
+        last = result
+        lastCode = code
+        if (code != 429 && code != 503) break
+        if (n < TEST_MAX_ATTEMPTS) Thread.sleep(TEST_RETRY_DELAY_MS * n)
+    }
+    if (lastCode == 503) {
+        return GeminiTestResult(
+            false,
+            "Failed — HTTP 503: the model service is overloaded right now. " +
+                "That's the provider being busy, not a problem with your key or " +
+                "settings — wait a few seconds and test again."
+        )
+    }
+    return last ?: GeminiTestResult(false, "Failed")
+}
+
+/**
+ * Tests the Gemini configuration, retrying provider-busy responses
+ * (429/503) a few times before reporting — see [runConnectionTest].
  * Blocking — call on a background dispatcher.
  */
 private fun testGeminiConnection(apiKey: String, model: String): GeminiTestResult {
     if (apiKey.isBlank()) return GeminiTestResult(false, "No Gemini key saved yet — save one first, then test.")
+    return runConnectionTest { testGeminiConnectionOnce(apiKey, model) }
+}
+
+/**
+ * One minimal generateContent call ("ping") against the same endpoint and header
+ * shape the planner uses. The key travels in a header and is never logged or shown.
+ * Returns the result plus the HTTP code (-1 when no response arrived).
+ * Blocking — call on a background dispatcher.
+ */
+private fun testGeminiConnectionOnce(apiKey: String, model: String): Pair<GeminiTestResult, Int> {
     return try {
         val payload = JSONObject().put(
             "contents",
@@ -514,7 +557,7 @@ private fun testGeminiConnection(apiKey: String, model: String): GeminiTestResul
             .build()
         geminiTestClient.newCall(request).execute().use { response ->
             if (response.isSuccessful) {
-                GeminiTestResult(true, "Connected — Gemini replied OK")
+                GeminiTestResult(true, "Connected — Gemini replied OK") to response.code
             } else {
                 val detail = runCatching {
                     JSONObject(response.body?.string().orEmpty())
@@ -523,23 +566,33 @@ private fun testGeminiConnection(apiKey: String, model: String): GeminiTestResul
                         .orEmpty()
                 }.getOrDefault("")
                 val suffix = if (detail.isNotBlank()) ": ${detail.take(120)}" else ""
-                GeminiTestResult(false, "Failed — HTTP ${response.code}$suffix")
+                GeminiTestResult(false, "Failed — HTTP ${response.code}$suffix") to response.code
             }
         }
     } catch (e: Exception) {
-        GeminiTestResult(false, "Failed — ${e.message ?: e.javaClass.simpleName}")
+        GeminiTestResult(false, "Failed — ${e.message ?: e.javaClass.simpleName}") to -1
     }
 }
 
 /**
- * One minimal chat-completions call ("ping") against the owner's configured
- * OpenAI-compatible endpoint. Same header rule: the key is never logged or shown.
+ * Tests the custom endpoint, retrying provider-busy responses (429/503)
+ * a few times before reporting — see [runConnectionTest].
  * Blocking — call on a background dispatcher.
  */
 private fun testOpenAiConnection(endpoint: String, model: String, apiKey: String): GeminiTestResult {
     if (endpoint.isBlank() || model.isBlank() || apiKey.isBlank()) {
         return GeminiTestResult(false, "Endpoint, model and key must all be saved first, then test.")
     }
+    return runConnectionTest { testOpenAiConnectionOnce(endpoint, model, apiKey) }
+}
+
+/**
+ * One minimal chat-completions call ("ping") against the owner's configured
+ * OpenAI-compatible endpoint. Same header rule: the key is never logged or shown.
+ * Returns the result plus the HTTP code (-1 when no response arrived).
+ * Blocking — call on a background dispatcher.
+ */
+private fun testOpenAiConnectionOnce(endpoint: String, model: String, apiKey: String): Pair<GeminiTestResult, Int> {
     return try {
         val base = endpoint.trim().trimEnd('/')
         val url = if (base.endsWith("/chat/completions")) base else "$base/chat/completions"
@@ -560,7 +613,7 @@ private fun testOpenAiConnection(endpoint: String, model: String, apiKey: String
             .build()
         geminiTestClient.newCall(request).execute().use { response ->
             if (response.isSuccessful) {
-                GeminiTestResult(true, "Connected — the endpoint replied OK")
+                GeminiTestResult(true, "Connected — the endpoint replied OK") to response.code
             } else {
                 val detail = runCatching {
                     JSONObject(response.body?.string().orEmpty())
@@ -569,10 +622,10 @@ private fun testOpenAiConnection(endpoint: String, model: String, apiKey: String
                         .orEmpty()
                 }.getOrDefault("")
                 val suffix = if (detail.isNotBlank()) ": ${detail.take(120)}" else ""
-                GeminiTestResult(false, "Failed — HTTP ${response.code}$suffix")
+                GeminiTestResult(false, "Failed — HTTP ${response.code}$suffix") to response.code
             }
         }
     } catch (e: Exception) {
-        GeminiTestResult(false, "Failed — ${e.message ?: e.javaClass.simpleName}")
+        GeminiTestResult(false, "Failed — ${e.message ?: e.javaClass.simpleName}") to -1
     }
 }

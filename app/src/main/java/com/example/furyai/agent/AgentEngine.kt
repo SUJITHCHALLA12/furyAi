@@ -14,6 +14,7 @@ import com.example.furyai.data.FuryRunTrace
 import com.example.furyai.data.FuryPrefs
 import com.example.furyai.data.FuryStateHolder
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -63,6 +64,11 @@ class AgentEngine(
 
     companion object {
         private const val TAG = "FuryAgent"
+
+        // Providers (Gemini especially) answer overload with 429/503 for
+        // seconds at a time; a single attempt made good keys look broken.
+        private const val MAX_PROVIDER_ATTEMPTS = 3
+        private val PROVIDER_RETRY_DELAYS_MS = longArrayOf(1_000L, 3_000L)
     }
 
     private val client = OkHttpClient.Builder()
@@ -203,34 +209,13 @@ class AgentEngine(
                     .build()
             }
 
-            val call = client.newCall(request)
-            continuation.invokeOnCancellation { call.cancel() }
-            call.enqueue(object : Callback {
-                override fun onFailure(call: Call, e: java.io.IOException) {
-                    Log.e(TAG, "Conversation request failed (${e.javaClass.simpleName})")
-                    if (continuation.isActive) continuation.resume(null)
+            enqueueWithProviderRetry(request, continuation, "Conversation") { body ->
+                if (useCustom) {
+                    PlannerProtocol.parseOpenAiText(body)
+                } else {
+                    PlannerProtocol.parseGeminiText(body)
                 }
-
-                override fun onResponse(call: Call, response: Response) {
-                    val result = runCatching {
-                        response.use { resp ->
-                            if (!resp.isSuccessful) {
-                                Log.e(TAG, "Conversation HTTP ${resp.code}")
-                                return@use null
-                            }
-                            val body = resp.body?.string().orEmpty()
-                            if (useCustom) {
-                                PlannerProtocol.parseOpenAiText(body)
-                            } else {
-                                PlannerProtocol.parseGeminiText(body)
-                            }
-                        }
-                    }.onFailure {
-                        Log.e(TAG, "Conversation response rejected (${it.javaClass.simpleName})")
-                    }.getOrNull()
-                    if (continuation.isActive) continuation.resume(result)
-                }
-            })
+            }
         }
 
     suspend fun runGoal(
@@ -645,35 +630,83 @@ class AgentEngine(
         }
 
         val startedNanos = System.nanoTime()
-        val call = client.newCall(req)
-        continuation.invokeOnCancellation { call.cancel() }
-        call.enqueue(object : Callback {
-            override fun onFailure(call: Call, e: java.io.IOException) {
-                Log.e(TAG, "Planner request failed (${e.javaClass.simpleName})")
-                if (continuation.isActive) continuation.resume(null)
+        enqueueWithProviderRetry(req, continuation, "Planner") { body ->
+            val reply = if (useCustom) {
+                PlannerProtocol.parseOpenAi(body)
+            } else {
+                PlannerProtocol.parseGemini(body)
             }
+            logStepMetrics(step, startedNanos, screenshotB64, reply.usage)
+            reply.action
+        }
+    }
 
-            override fun onResponse(call: Call, response: Response) {
-                val result = runCatching {
-                    response.use { resp ->
-                        if (!resp.isSuccessful) {
-                            Log.e(TAG, "Planner HTTP ${resp.code}")
-                            return@use null
-                        }
-                        val body = resp.body?.string().orEmpty()
-                        val reply = if (useCustom) {
-                            PlannerProtocol.parseOpenAi(body)
-                        } else {
-                            PlannerProtocol.parseGemini(body)
-                        }
-                        logStepMetrics(step, startedNanos, screenshotB64, reply.usage)
-                        reply.action
+    /**
+     * Enqueues [request] and resumes [continuation] with the parsed body.
+     *
+     * HTTP 429/503 mean the provider is busy (Gemini answers an overloaded
+     * model with 503 several times a day), so those are retried with
+     * backoff — up to [MAX_PROVIDER_ATTEMPTS] attempts — before the call
+     * is treated as failed. Every other outcome behaves exactly like a
+     * single call. Cancellation still wins instantly: it cancels the
+     * in-flight call and drops any pending retry, so Stop keeps working.
+     */
+    private fun <T> enqueueWithProviderRetry(
+        request: Request,
+        continuation: CancellableContinuation<T?>,
+        logTag: String,
+        parse: (String) -> T?
+    ) {
+        val retryHandler = android.os.Handler(android.os.Looper.getMainLooper())
+        var cancelled = false
+        var currentCall: Call? = null
+        continuation.invokeOnCancellation {
+            cancelled = true
+            retryHandler.removeCallbacksAndMessages(null)
+            currentCall?.cancel()
+        }
+
+        fun attempt(n: Int) {
+            if (cancelled || !continuation.isActive) return
+            val call = client.newCall(request)
+            currentCall = call
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: java.io.IOException) {
+                    Log.e(TAG, "$logTag request failed (${e.javaClass.simpleName})")
+                    if (continuation.isActive) continuation.resume(null)
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    val code = response.code
+                    if ((code == 429 || code == 503) && n < MAX_PROVIDER_ATTEMPTS && !cancelled) {
+                        response.close()
+                        Log.w(
+                            TAG,
+                            "$logTag HTTP $code — provider busy, retrying " +
+                                "($n/${MAX_PROVIDER_ATTEMPTS - 1})"
+                        )
+                        retryHandler.postDelayed(
+                            { attempt(n + 1) },
+                            PROVIDER_RETRY_DELAYS_MS[n - 1]
+                        )
+                        return
                     }
-                }.onFailure { Log.e(TAG, "Planner response rejected (${it.javaClass.simpleName})") }
-                    .getOrNull()
-                if (continuation.isActive) continuation.resume(result)
-            }
-        })
+                    val result = runCatching {
+                        response.use { resp ->
+                            if (!resp.isSuccessful) {
+                                Log.e(TAG, "$logTag HTTP ${resp.code}")
+                                return@use null
+                            }
+                            parse(resp.body?.string().orEmpty())
+                        }
+                    }.onFailure {
+                        Log.e(TAG, "$logTag response rejected (${it.javaClass.simpleName})")
+                    }.getOrNull()
+                    if (continuation.isActive) continuation.resume(result)
+                }
+            })
+        }
+        attempt(1)
     }
 
     /** Issue #17: per-step planner latency, frame size and token usage, when reported. */
