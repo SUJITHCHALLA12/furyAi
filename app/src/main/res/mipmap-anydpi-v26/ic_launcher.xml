@@ -1,9 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-    <background android:drawable="@android:color/black" />
-    <foreground>
-        <inset
-            android:drawable="@drawable/fury_logo_full"
-            android:inset="10%" />
-    </foreground>
+    <background android:drawable="@color/fury_icon_background" />
+    <foreground android:drawable="@mipmap/ic_launcher_foreground" />
 </adaptive-icon>
