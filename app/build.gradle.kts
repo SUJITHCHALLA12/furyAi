@@ -3,7 +3,6 @@
 import java.net.URL
 
 plugins {
-    id("maven-publish")
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -114,7 +113,17 @@ tasks.named("preBuild") { dependsOn(downloadWakeModels) }
 // the repository owner in the registry URL (and the login name) to be
 // lowercase — with the uppercase form the uploads are accepted but the
 // package never appears under the account.
+// The publishing setup is CI-only and must not be evaluated anywhere
+// else: it does not compile under every Gradle version (AI Studio's
+// Gradle 9 rejects it) and no local build needs it. It activates only
+// in GitHub Actions (GITHUB_ACTIONS=true) or with -PpackagesPublish.
+val packagesPublishEnabled = System.getenv("GITHUB_ACTIONS") == "true" ||
+    providers.gradleProperty("packagesPublish").isPresent
+if (packagesPublishEnabled) {
+    apply(plugin = "maven-publish")
+}
 afterEvaluate {
+    if (packagesPublishEnabled) {
     publishing {
         publications {
             create<MavenPublication>("releaseAab") {
@@ -146,5 +155,6 @@ afterEvaluate {
                 }
             }
         }
+    }
     }
 }
