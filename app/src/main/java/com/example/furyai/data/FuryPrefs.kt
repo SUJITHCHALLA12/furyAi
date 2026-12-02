@@ -71,7 +71,16 @@ class FuryPrefs(context: Context) {
         set(value) = prefs.edit().putString("model_provider", value).apply()
 
     var geminiModel: String
-        get() = prefs.getString("gemini_model", DEFAULT_GEMINI_MODEL) ?: DEFAULT_GEMINI_MODEL
+        get() {
+            val saved = prefs.getString("gemini_model", null)?.trim().orEmpty()
+            // Upgrade the former app default for existing installs as well as new ones.
+            // Explicit custom model selections remain untouched.
+            if (saved == LEGACY_DEFAULT_GEMINI_MODEL) {
+                prefs.edit().putString("gemini_model", DEFAULT_GEMINI_MODEL).apply()
+                return DEFAULT_GEMINI_MODEL
+            }
+            return saved.ifBlank { DEFAULT_GEMINI_MODEL }
+        }
         set(value) = prefs.edit().putString("gemini_model", value.trim()).apply()
 
     var customEndpoint: String
@@ -97,6 +106,7 @@ class FuryPrefs(context: Context) {
     companion object {
         const val PROVIDER_GEMINI = "gemini"
         const val PROVIDER_OPENAI = "openai"
-        const val DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
+        const val DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
+        private const val LEGACY_DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
     }
 }

@@ -27,6 +27,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.TimeUnit
 
 @Composable
 fun SettingsScreen(
@@ -484,7 +485,10 @@ private fun SwitchRow(
 
 private data class GeminiTestResult(val ok: Boolean, val message: String)
 
-private val geminiTestClient = OkHttpClient()
+private val geminiTestClient = OkHttpClient.Builder()
+    .connectTimeout(20, TimeUnit.SECONDS)
+    .readTimeout(45, TimeUnit.SECONDS)
+    .build()
 
 /**
  * One minimal generateContent call ("ping") against the same endpoint and header

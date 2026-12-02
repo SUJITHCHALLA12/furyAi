@@ -56,6 +56,10 @@ object FuryPersona {
         return hasGratitude && !hasCommand
     }
 
+    /** True for known one-step commands or utterances containing a task command word. */
+    fun isTaskUtterance(utterance: String): Boolean =
+        QuickCommands.parse(utterance) != null || tokens(utterance).any { it in commandWords }
+
     /** True when the utterance opens with thanks, even if a task follows. */
     fun startsWithGratitude(utterance: String): Boolean {
         val padded = joined(tokens(utterance))

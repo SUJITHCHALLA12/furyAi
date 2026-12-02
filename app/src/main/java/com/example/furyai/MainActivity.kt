@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.List
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -38,6 +39,7 @@ import com.example.furyai.data.FurySchedule
 import com.example.furyai.data.FuryStateHolder
 import com.example.furyai.data.ScheduledTaskStore
 import com.example.furyai.ui.screens.ActivityLogScreen
+import com.example.furyai.ui.screens.ChatHistoryScreen
 import com.example.furyai.ui.screens.FuryCoreScreen
 import com.example.furyai.ui.screens.SettingsScreen
 import com.example.furyai.ui.theme.FuryColors
@@ -46,6 +48,7 @@ import com.example.furyai.voice.WakeWordService
 
 private enum class FuryTab(val label: String) {
     CORE("Fury Core"),
+    HISTORY("History"),
     ACTIVITY("Activity"),
     SETTINGS("Setup")
 }
@@ -53,6 +56,7 @@ private enum class FuryTab(val label: String) {
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        FuryStateHolder.initializeChatHistory(applicationContext)
         setContent {
             FuryTheme {
                 FuryAiApp()
@@ -171,9 +175,15 @@ fun FuryAiApp() {
                     label = { Text(FuryTab.CORE.label) }
                 )
                 NavigationBarItem(
+                    selected = currentTab == FuryTab.HISTORY,
+                    onClick = { currentTab = FuryTab.HISTORY },
+                    icon = { Icon(Icons.Rounded.History, contentDescription = null) },
+                    label = { Text(FuryTab.HISTORY.label) }
+                )
+                NavigationBarItem(
                     selected = currentTab == FuryTab.ACTIVITY,
                     onClick = { currentTab = FuryTab.ACTIVITY },
-                    icon = { Icon(Icons.Rounded.History, contentDescription = null) },
+                    icon = { Icon(Icons.Rounded.List, contentDescription = null) },
                     label = { Text(FuryTab.ACTIVITY.label) }
                 )
                 NavigationBarItem(
@@ -213,14 +223,25 @@ fun FuryAiApp() {
                         )
                     },
                     onSendTextCommand = { cmd ->
+                        FuryStateHolder.addChatMessage(fromUser = true, text = cmd)
                         context.startService(
                             Intent(context, WakeWordService::class.java).apply {
                                 action = WakeWordService.ACTION_TEXT_COMMAND
                                 putExtra(WakeWordService.EXTRA_COMMAND_TEXT, cmd)
+                                putExtra(WakeWordService.EXTRA_CHAT_MESSAGE_ADDED, true)
                             }
                         )
                     },
                     onOpenSettings = { currentTab = FuryTab.SETTINGS }
+                )
+
+                FuryTab.HISTORY -> ChatHistoryScreen(
+                    conversations = uiState.chatHistory,
+                    historyError = uiState.chatHistoryError,
+                    onNewChat = {
+                        FuryStateHolder.startNewChat()
+                        currentTab = FuryTab.CORE
+                    }
                 )
 
                 FuryTab.ACTIVITY -> ActivityLogScreen(

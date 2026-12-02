@@ -53,6 +53,7 @@ class WakeWordService : Service() {
         const val ACTION_TEXT_COMMAND = "com.example.furyai.TEXT_COMMAND"
         const val ACTION_STOP = "com.example.furyai.STOP_FURY"
         const val EXTRA_COMMAND_TEXT = "command_text"
+        const val EXTRA_CHAT_MESSAGE_ADDED = "chat_message_added"
 
         private const val TAG = "WakeWordService"
         private const val CHANNEL_ID = "furyai_voice_channel"
@@ -73,6 +74,7 @@ class WakeWordService : Service() {
     // Typed commands go through this queue so the loop is the only thing using the mic and agent.
     private val textQueue = Channel<String>(Channel.UNLIMITED)
 
+    @Volatile
     private var listenJob: Job? = null
     private var capsuleJob: Job? = null
     private var runCapsule: RunCapsuleOverlay? = null
@@ -82,6 +84,11 @@ class WakeWordService : Service() {
 
     @Volatile
     private var manualWakeRequested = false
+
+    override fun onCreate() {
+        super.onCreate()
+        FuryStateHolder.initializeChatHistory(applicationContext)
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -105,7 +112,12 @@ class WakeWordService : Service() {
             ACTION_TEXT_COMMAND -> intent?.getStringExtra(EXTRA_COMMAND_TEXT)
                 ?.trim()
                 ?.takeIf { it.isNotEmpty() }
-                ?.let { textQueue.trySend(it) }
+                ?.let { command ->
+                    if (intent?.getBooleanExtra(EXTRA_CHAT_MESSAGE_ADDED, false) != true) {
+                        FuryStateHolder.addChatMessage(fromUser = true, text = command)
+                    }
+                    textQueue.trySend(command)
+                }
         }
 
         // Start the loop on any action, so a sticky restart or a button tap works even if it was stopped.
@@ -158,18 +170,35 @@ class WakeWordService : Service() {
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Wake loop stopped", e)
+            FuryStateHolder.setArmed(false)
             FuryStateHolder.setPhase(FuryPhase.ERROR)
-            FuryStateHolder.addLog("ERROR", "Listening stopped")
+            FuryStateHolder.addLog("ERROR", "Listening stopped", e.javaClass.simpleName)
             updateNotification("furyAi stopped. Reopen the app to restart me, boss.")
         } finally {
             // Runs only after the audio loop has returned, so the detector is never used after close.
+            listenJob = null
             wake?.close()
         }
     }
 
     /** Waits for the wake word, a manual wake, or a typed command. Returns null when cancelled. */
-    private suspend fun waitForTrigger(wake: OpenWakeWordDetector?): Trigger? =
-        if (wake != null) waitWithWakeWord(wake) else waitWithoutWakeWord()
+    private suspend fun waitForTrigger(wake: OpenWakeWordDetector?): Trigger? {
+        if (wake == null) return waitWithoutWakeWord()
+        return try {
+            waitWithWakeWord(wake)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Keep manual wake and typed commands alive if AudioRecord cannot be opened.
+            Log.e(TAG, "Wake audio failed (${e.javaClass.simpleName})", e)
+            FuryStateHolder.addLog(
+                "ERROR",
+                "Wake word paused",
+                "Mic busy (${e.javaClass.simpleName}); typed commands and Wake Fury still work"
+            )
+            waitWithoutWakeWord()
+        }
+    }
 
     @SuppressLint("MissingPermission")
     private suspend fun waitWithWakeWord(wake: OpenWakeWordDetector): Trigger? = withContext(Dispatchers.IO) {
@@ -234,6 +263,7 @@ class WakeWordService : Service() {
             engine.speak("Sorry boss, I didn't catch that.")
             return
         }
+        FuryStateHolder.addChatMessage(fromUser = true, text = command)
         FuryStateHolder.addLog("USER", "Voice request received")
 
         val ranTask = runCommand(engine, command)
@@ -242,6 +272,7 @@ class WakeWordService : Service() {
         updateNotification("Listening for a thank you or follow-up...")
         val followUp = listenOnce()
         if (followUp.isNullOrBlank()) return
+        FuryStateHolder.addChatMessage(fromUser = true, text = followUp)
         FuryStateHolder.addLog("USER", "Follow-up received")
 
         if (FuryPersona.isPureGratitude(followUp)) {
@@ -251,7 +282,7 @@ class WakeWordService : Service() {
         }
     }
 
-    /** Runs one command through the agent. Returns false when it was only thanks. */
+    /** Runs an utterance through the agent; false means chat or gratitude, not a task. */
     private suspend fun runCommand(engine: AgentEngine, command: String): Boolean {
         FuryStateHolder.setCurrentGoal(command)
         updateNotification("Executing: $command")

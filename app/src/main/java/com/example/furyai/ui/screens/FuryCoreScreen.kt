@@ -14,15 +14,17 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -54,6 +56,13 @@ fun FuryCoreScreen(
     val context = LocalContext.current
     var quickCommand by remember { mutableStateOf("") }
     var dictationMessage by remember { mutableStateOf<String?>(null) }
+    val chatListState = rememberLazyListState()
+
+    LaunchedEffect(uiState.chatMessages.size) {
+        if (uiState.chatMessages.isNotEmpty()) {
+            chatListState.animateScrollToItem(uiState.chatMessages.lastIndex)
+        }
+    }
 
     // Voice dictation only fills the command field; sending stays a manual tap.
     val dictationLauncher = rememberLauncherForActivityResult(
@@ -70,7 +79,26 @@ fun FuryCoreScreen(
                 dictationMessage = "No words were recognized. Try dictating again."
             }
         } else {
-            dictationMessage = "Dictation was cancelled or no speech was recognized."
+            // ACTION_RECOGNIZE_SPEECH reports cancellation without a stable error extra.
+            dictationMessage = when (result.data?.getIntExtra("android.speech.extra.ERROR", -1)) {
+                SpeechRecognizer.ERROR_AUDIO -> "Dictation could not access the microphone."
+                SpeechRecognizer.ERROR_CLIENT -> "Dictation stopped unexpectedly. Try again."
+                SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
+                    "Microphone permission is needed to dictate a command."
+                SpeechRecognizer.ERROR_NETWORK,
+                SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
+                    "Dictation needs a working network connection."
+                SpeechRecognizer.ERROR_NO_MATCH -> "No words were recognized. Try dictating again."
+                SpeechRecognizer.ERROR_RECOGNIZER_BUSY ->
+                    "The speech recognizer is busy. Try again shortly."
+                SpeechRecognizer.ERROR_SERVER -> "The speech recognition service returned an error."
+                SpeechRecognizer.ERROR_SPEECH_TIMEOUT ->
+                    "No speech was heard. Try dictating again."
+                SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED,
+                SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ->
+                    "The selected dictation language is unavailable."
+                else -> "Dictation was cancelled or no speech was recognized."
+            }
         }
     }
 
@@ -109,10 +137,8 @@ fun FuryCoreScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(FuryColors.Background)
-            .verticalScroll(rememberScrollState())
-            .padding(20.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(18.dp)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -122,7 +148,7 @@ fun FuryCoreScreen(
             Column {
                 Text(
                     text = "furyAi",
-                    style = MaterialTheme.typography.headlineMedium,
+                    style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
                     color = FuryColors.TextPrimary
                 )
@@ -137,7 +163,7 @@ fun FuryCoreScreen(
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             ReadinessChip("Mic", hasMicPermission, Modifier.weight(1f), onOpenSettings)
             ReadinessChip("Control", hasAccessibility, Modifier.weight(1f), onOpenSettings)
@@ -148,8 +174,8 @@ fun FuryCoreScreen(
 
         Box(
             modifier = Modifier
-                .padding(vertical = 8.dp)
-                .size(210.dp),
+                .fillMaxWidth()
+                .height(126.dp),
             contentAlignment = Alignment.Center
         ) {
             FuryCoreOrb(phase = uiState.phase)
@@ -163,29 +189,26 @@ fun FuryCoreScreen(
                     },
                     contentDescription = null,
                     tint = Color.White,
-                    modifier = Modifier.size(38.dp)
+                    modifier = Modifier.size(30.dp)
                 )
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(4.dp))
                 Text(
                     text = if (uiState.isArmed) "FURY" else "OFFLINE",
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.ExtraBold,
                     color = Color.White
                 )
             }
         }
 
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp),
-            color = FuryColors.Surface,
-            border = BorderStroke(1.dp, FuryColors.Border)
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+        if (uiState.currentGoal.isNotBlank()) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                color = FuryColors.Surface,
+                border = BorderStroke(1.dp, FuryColors.Border)
             ) {
-                if (uiState.currentGoal.isNotBlank()) {
+                Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                     Text(
                         text = "ACTIVE GOAL",
                         style = MaterialTheme.typography.labelSmall,
@@ -193,35 +216,24 @@ fun FuryCoreScreen(
                     )
                     Text(
                         text = uiState.currentGoal,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = FuryColors.TextPrimary
+                        style = MaterialTheme.typography.bodySmall,
+                        color = FuryColors.TextPrimary,
+                        maxLines = 2
                     )
-                    HorizontalDivider(color = FuryColors.Border)
                 }
-                Text(
-                    text = "FURY SAYS",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = FuryColors.Crimson
-                )
-                Text(
-                    text = "\"${uiState.lastSpoken}\"",
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Medium,
-                    color = FuryColors.TextPrimary
-                )
             }
         }
 
         uiState.pendingConfirmation?.let { confirmation ->
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(14.dp),
                 color = FuryColors.SurfaceElevated,
                 border = BorderStroke(1.dp, FuryColors.Amber)
             ) {
                 Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
                         text = "CONFIRMATION NEEDED",
@@ -230,13 +242,13 @@ fun FuryCoreScreen(
                     )
                     Text(
                         text = confirmation.prompt,
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodySmall,
                         color = FuryColors.TextPrimary
                     )
                     if (confirmation.recipient.isNotBlank()) {
                         Text(
                             text = "To: ${confirmation.recipient}",
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.SemiBold,
                             color = FuryColors.TextPrimary
                         )
@@ -244,18 +256,18 @@ fun FuryCoreScreen(
                     if (confirmation.draftText.isNotBlank()) {
                         Text(
                             text = "Message: ${confirmation.draftText}",
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.bodySmall,
                             color = FuryColors.TextPrimary
                         )
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Button(
                             onClick = { FuryStateHolder.answerConfirmation(true) },
                             modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(10.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = FuryColors.Emerald
                             )
@@ -265,7 +277,7 @@ fun FuryCoreScreen(
                         OutlinedButton(
                             onClick = { FuryStateHolder.answerConfirmation(false) },
                             modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(10.dp),
                             border = BorderStroke(1.dp, FuryColors.Border)
                         ) {
                             Text("Deny", color = FuryColors.TextPrimary)
@@ -277,14 +289,14 @@ fun FuryCoreScreen(
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Button(
                 onClick = onToggleArm,
                 modifier = Modifier
                     .weight(1f)
-                    .height(54.dp),
-                shape = RoundedCornerShape(14.dp),
+                    .height(46.dp),
+                shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = if (uiState.isArmed) FuryColors.SurfaceElevated else FuryColors.Crimson
                 )
@@ -293,24 +305,20 @@ fun FuryCoreScreen(
                     imageVector = if (uiState.isArmed) Icons.Rounded.PowerSettingsNew else Icons.Rounded.PlayArrow,
                     contentDescription = null
                 )
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(6.dp))
                 Text(if (uiState.isArmed) "Disarm" else "Arm furyAi", fontWeight = FontWeight.SemiBold)
             }
-
             OutlinedButton(
                 onClick = onManualWake,
                 enabled = uiState.isArmed,
                 modifier = Modifier
                     .weight(1f)
-                    .height(54.dp),
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(
-                    1.dp,
-                    if (uiState.isArmed) FuryColors.Amber else FuryColors.Border
-                )
+                    .height(46.dp),
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, if (uiState.isArmed) FuryColors.Amber else FuryColors.Border)
             ) {
                 Icon(Icons.Rounded.RecordVoiceOver, contentDescription = null, tint = FuryColors.Amber)
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(6.dp))
                 Text("Wake Fury", color = FuryColors.TextPrimary)
             }
         }
@@ -320,77 +328,111 @@ fun FuryCoreScreen(
             enabled = uiState.isArmed,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(48.dp),
-            shape = RoundedCornerShape(14.dp),
-            border = BorderStroke(
-                1.dp,
-                if (uiState.isArmed) FuryColors.Amber else FuryColors.Border
-            )
+                .height(40.dp),
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, if (uiState.isArmed) FuryColors.Amber else FuryColors.Border)
         ) {
             Icon(Icons.Rounded.PanTool, contentDescription = null, tint = FuryColors.Amber)
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(6.dp))
             Text("Take control", color = FuryColors.TextPrimary)
         }
 
-        OutlinedTextField(
-            value = quickCommand,
-            onValueChange = { quickCommand = it },
-            modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text("Instruct Fury or say \"Thanks\"...", color = FuryColors.TextMuted) },
-            singleLine = true,
-            shape = RoundedCornerShape(14.dp),
-            trailingIcon = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = {
-                            dictationMessage = null
-                            if (!SpeechRecognizer.isRecognitionAvailable(context)) {
-                                dictationMessage = "No speech recognition service is available on this device."
-                                return@IconButton
-                            }
-                            val hasPermission = ContextCompat.checkSelfPermission(
-                                context,
-                                Manifest.permission.RECORD_AUDIO
-                            ) == PackageManager.PERMISSION_GRANTED
-                            if (hasPermission) {
-                                startDictation()
-                            } else {
-                                microphonePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                            }
-                        }
-                    ) {
-                        Icon(
-                            Icons.Rounded.Mic,
-                            contentDescription = "Dictate command",
-                            tint = FuryColors.TextMuted
-                        )
-                    }
-                    IconButton(
-                        enabled = quickCommand.isNotBlank() && uiState.isArmed,
-                        onClick = {
-                            onSendTextCommand(quickCommand.trim())
-                            quickCommand = ""
-                        }
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Rounded.Send,
-                            contentDescription = "Send command",
-                            tint = if (quickCommand.isNotBlank() && uiState.isArmed) {
-                                FuryColors.Crimson
-                            } else {
-                                FuryColors.TextMuted
-                            }
-                        )
-                    }
+        LazyColumn(
+            state = chatListState,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            contentPadding = PaddingValues(vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (uiState.chatMessages.isEmpty()) {
+                item {
+                    Text(
+                        text = "Your conversation with Fury appears here.",
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                        textAlign = TextAlign.Center,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = FuryColors.TextMuted
+                    )
                 }
             }
-        )
+            items(uiState.chatMessages, key = { it.id }) { message ->
+                ChatBubble(message.fromUser, message.text)
+            }
+        }
+
         dictationMessage?.let { message ->
             Text(
                 text = message,
                 modifier = Modifier.fillMaxWidth(),
                 style = MaterialTheme.typography.bodySmall,
                 color = FuryColors.Amber
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            OutlinedTextField(
+                value = quickCommand,
+                onValueChange = { quickCommand = it },
+                modifier = Modifier.weight(1f),
+                placeholder = { Text("Message Fury...", color = FuryColors.TextMuted) },
+                minLines = 1,
+                maxLines = 4,
+                shape = RoundedCornerShape(16.dp)
+            )
+            FilledTonalIconButton(
+                onClick = {
+                    dictationMessage = null
+                    if (!SpeechRecognizer.isRecognitionAvailable(context)) {
+                        dictationMessage = "No speech recognition service is available on this device."
+                        return@FilledTonalIconButton
+                    }
+                    val hasPermission = ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.RECORD_AUDIO
+                    ) == PackageManager.PERMISSION_GRANTED
+                    if (hasPermission) {
+                        startDictation()
+                    } else {
+                        microphonePermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                    }
+                }
+            ) {
+                Icon(Icons.Rounded.Mic, contentDescription = "Dictate message")
+            }
+            FilledIconButton(
+                enabled = quickCommand.isNotBlank() && uiState.isArmed,
+                onClick = {
+                    onSendTextCommand(quickCommand.trim())
+                    quickCommand = ""
+                }
+            ) {
+                Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Send message")
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChatBubble(fromUser: Boolean, text: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = if (fromUser) Arrangement.End else Arrangement.Start
+    ) {
+        Surface(
+            modifier = Modifier.widthIn(max = 300.dp),
+            shape = RoundedCornerShape(16.dp),
+            color = if (fromUser) FuryColors.Crimson else FuryColors.SurfaceElevated
+        ) {
+            Text(
+                text = text,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                style = MaterialTheme.typography.bodyMedium,
+                color = FuryColors.TextPrimary
             )
         }
     }

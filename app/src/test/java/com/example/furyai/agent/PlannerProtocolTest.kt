@@ -15,8 +15,8 @@ class PlannerProtocolTest {
     @Test
     fun geminiUrlContainsModel() {
         assertEquals(
-            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
-            PlannerProtocol.geminiUrl("gemini-2.5-flash")
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",
+            PlannerProtocol.geminiUrl("gemini-3.8-flash")
         )
     }
 
@@ -34,6 +34,30 @@ class PlannerProtocolTest {
         val body = JSONObject(PlannerProtocol.geminiBody("do it", null))
         val parts = body.getJSONArray("contents").getJSONObject(0).getJSONArray("parts")
         assertEquals(1, parts.length())
+    }
+
+    @Test
+    fun geminiTextBodyHasSystemAndUserTextWithoutImage() {
+        val body = JSONObject(PlannerProtocol.geminiTextBody("hello"))
+        assertEquals(
+            PlannerProtocol.TEXT_REPLY_SYSTEM_PROMPT,
+            body.getJSONObject("systemInstruction")
+                .getJSONArray("parts")
+                .getJSONObject(0)
+                .getString("text")
+        )
+        val parts = body.getJSONArray("contents").getJSONObject(0).getJSONArray("parts")
+        assertEquals(1, parts.length())
+        assertEquals("hello", parts.getJSONObject(0).getString("text"))
+        assertFalse(body.has("generationConfig"))
+    }
+
+    @Test
+    fun parseGeminiTextReturnsPlainReply() {
+        val body = """
+            {"candidates":[{"content":{"parts":[{"text":"Hello there."},{"text":" How are you?"}]}}]}
+        """.trimIndent()
+        assertEquals("Hello there.\n How are you?", PlannerProtocol.parseGeminiText(body))
     }
 
     @Test
@@ -96,6 +120,29 @@ class PlannerProtocolTest {
         val content = body.getJSONArray("messages").getJSONObject(0).getJSONArray("content")
         assertEquals(1, content.length())
         assertFalse(content.getJSONObject(0).has("image_url"))
+    }
+
+    @Test
+    fun openAiTextBodyUsesSystemAndUserMessages() {
+        val body = JSONObject(PlannerProtocol.openAiTextBody("my-model", "hello"))
+        assertEquals("my-model", body.getString("model"))
+        val messages = body.getJSONArray("messages")
+        assertEquals(2, messages.length())
+        assertEquals("system", messages.getJSONObject(0).getString("role"))
+        assertEquals(
+            PlannerProtocol.TEXT_REPLY_SYSTEM_PROMPT,
+            messages.getJSONObject(0).getString("content")
+        )
+        assertEquals("user", messages.getJSONObject(1).getString("role"))
+        assertEquals("hello", messages.getJSONObject(1).getString("content"))
+    }
+
+    @Test
+    fun parseOpenAiTextReturnsRawReply() {
+        val body = """
+            {"choices":[{"message":{"role":"assistant","content":"Hello there."}}]}
+        """.trimIndent()
+        assertEquals("Hello there.", PlannerProtocol.parseOpenAiText(body))
     }
 
     @Test

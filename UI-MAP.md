@@ -9,6 +9,7 @@ map does not match this codebase.
 ```text
 MainActivity
 ├── Fury Core
+├── History
 ├── Activity
 └── Setup
 ```
@@ -25,9 +26,21 @@ Implemented in `ui/screens/FuryCoreScreen.kt`.
 - **Arm furyAi / Disarm** starts or stops `WakeWordService` after requesting microphone and,
   on Android 13+, notification permission.
 - **Wake Fury** requests a manual wake while armed.
-- The command field supports typed commands, Android speech dictation, and submission to
-  the service. Dictation checks for a speech provider, requests microphone permission when
-  needed, and fills the field without sending; submission remains a separate action.
+- Shows a chat thread with user messages on the right and Fury replies on the left, capped
+  at the latest 100 messages in the active view. Both spoken commands and service-queued
+  typed commands appear before execution; Fury's spoken lines also appear as reply bubbles.
+  Messages are archived as encrypted, app-private records under `files/furyAi/history/`.
+- The bottom composer accepts multi-line text and has separate microphone and send buttons.
+  Android speech dictation checks for a recognition provider, requests microphone permission
+  when needed, and fills the field without sending. The composer remains usable while Fury
+  is speaking or executing; sending requires Fury to be armed.
+- Non-task chat messages receive a short plain-text reply from the configured planner and
+  are spoken aloud. Task-like commands still use the existing action planner and safety
+  gates; standalone gratitude uses the existing spoken reply.
+- **History** lists saved conversations and opens their full message transcript. A new chat
+  action starts a separate conversation. Common credential/code patterns and long tokens
+  are replaced with a notice before messages are archived; this conservative check cannot
+  guarantee detection of every private value.
 - **Take control** asks the agent to stop before its next action; a model response in flight
   is discarded before execution.
 - A pending confirmation card shows the prompt and, when supplied by the planner, the

@@ -16,6 +16,8 @@ data class PlannerReply(val action: AgentAction?, val usage: PlannerUsage = Plan
  * timing and cancellation around them. Keys are never part of a body built here.
  */
 object PlannerProtocol {
+    const val TEXT_REPLY_SYSTEM_PROMPT =
+        "You are Fury, a helpful on-device assistant. Answer briefly in plain text."
 
     // ---------- Gemini (generativelanguage.googleapis.com) ----------
 
@@ -38,6 +40,39 @@ object PlannerProtocol {
             .put("contents", JSONArray().put(JSONObject().put("parts", parts)))
             .put("generationConfig", JSONObject().put("responseMimeType", "application/json"))
             .toString()
+    }
+
+    fun geminiTextBody(prompt: String): String =
+        JSONObject()
+            .put(
+                "systemInstruction",
+                JSONObject().put(
+                    "parts",
+                    JSONArray().put(JSONObject().put("text", TEXT_REPLY_SYSTEM_PROMPT))
+                )
+            )
+            .put(
+                "contents",
+                JSONArray().put(
+                    JSONObject().put(
+                        "parts",
+                        JSONArray().put(JSONObject().put("text", prompt))
+                    )
+                )
+            )
+            .toString()
+
+    fun parseGeminiText(body: String): String {
+        val parts = JSONObject(body)
+            .getJSONArray("candidates")
+            .getJSONObject(0)
+            .getJSONObject("content")
+            .getJSONArray("parts")
+        return (0 until parts.length())
+            .mapNotNull {
+                parts.optJSONObject(it)?.optString("text", "")?.takeIf { text -> text.isNotBlank() }
+            }
+            .joinToString("\n")
     }
 
     fun parseGemini(body: String): PlannerReply {
@@ -83,6 +118,32 @@ object PlannerProtocol {
             .put("messages", JSONArray().put(message))
             .toString()
     }
+
+    fun openAiTextBody(model: String, prompt: String): String =
+        JSONObject()
+            .put("model", model)
+            .put(
+                "messages",
+                JSONArray()
+                    .put(
+                        JSONObject()
+                            .put("role", "system")
+                            .put("content", TEXT_REPLY_SYSTEM_PROMPT)
+                    )
+                    .put(
+                        JSONObject()
+                            .put("role", "user")
+                            .put("content", prompt)
+                    )
+            )
+            .toString()
+
+    fun parseOpenAiText(body: String): String =
+        JSONObject(body)
+            .getJSONArray("choices")
+            .getJSONObject(0)
+            .getJSONObject("message")
+            .getString("content")
 
     fun parseOpenAi(body: String): PlannerReply {
         val root = JSONObject(body)

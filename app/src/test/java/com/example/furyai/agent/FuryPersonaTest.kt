@@ -22,6 +22,16 @@ class FuryPersonaTest {
     }
 
     @Test
+    fun taskClassifierSeparatesConversationFromCommands() {
+        assertFalse(FuryPersona.isTaskUtterance("hi"))
+        assertFalse(FuryPersona.isTaskUtterance("what can you do?"))
+        assertFalse(FuryPersona.isTaskUtterance("thanks"))
+        assertTrue(FuryPersona.isPureGratitude("thanks"))
+        assertTrue(FuryPersona.isTaskUtterance("open Calculator"))
+        assertTrue(FuryPersona.isTaskUtterance("send a message"))
+    }
+
+    @Test
     fun spokenResponsesGetRespectfulAddress() {
         assertEquals("Finished, boss.", FuryPersona.withAddress("Finished."))
         assertEquals("Anytime for you, sir", FuryPersona.withAddress("Anytime for you, sir"))

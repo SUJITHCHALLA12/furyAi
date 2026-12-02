@@ -13,10 +13,10 @@ until the acceptance steps below have been completed on that phone.
 
 ## Features
 
-- **Fury Core:** readiness indicators, live status, Arm/Disarm, manual Wake Fury, typed and
-  dictated commands, Take control, and a confirmation card with the recipient and draft
-  text when the planner supplies them. Dictation fills the command field; sending remains a
-  separate user action.
+- **Fury Core:** readiness indicators, live status, Arm/Disarm, manual Wake Fury, and a chat
+  with typed or dictated messages and spoken text replies. The multi-line composer stays
+  available while Fury speaks or executes; dictation fills the field but never sends
+  automatically. Confirmation cards show the recipient and draft when available.
 - **Voice:** optional on-device openWakeWord wake-word listening, Android speech recognition
   for commands and spoken confirmation, and Android TextToSpeech replies.
 - **Accessibility:** reads visible UI nodes, taps, types, swipes, presses Back/Home, launches
@@ -40,6 +40,10 @@ until the acceptance steps below have been completed on that phone.
 - **Activity:** shows up to 100 recent process-memory events. It is not persistent run
   history or an audit log. Planner events report latency, approximate screenshot size and
   provider token counts when available; prompts and screenshots are not saved.
+- **Chat history:** opens saved conversation transcripts from a dedicated History tab.
+  Encrypted message records are stored in the app-private `files/furyAi/history/` directory.
+  Common credential/code patterns and long tokens are omitted from saved content, but this
+  conservative check cannot detect every private value.
 - **Reusable skills:** after a run, the owner can review its action kinds, write a reusable
   goal in their own words, and save it. Saved skills can be edited or deleted; reuse submits
   the goal to the live planner and safety gates again. Common credential terms and numeric
@@ -62,6 +66,51 @@ whole display on a 0–1000 scale.
 The Android project lives at the repository root. Its namespace is `com.example.furyai` and
 its installed application ID is `com.fury.agent`.
 
+## Installation
+
+Choose the path that matches how you plan to use Fury.
+
+### Development: get the source and build
+
+Clone the repository:
+
+```shell
+git clone https://github.com/SUJITHCHALLA12/furyAi.git
+cd furyAi
+```
+
+Or download the source ZIP from the repository's **Code → Download ZIP** menu on GitHub,
+then extract it. Open a terminal in the extracted repository root. Install the development
+requirements listed above, then build the debug APK:
+
+```shell
+./gradlew :app:assembleDebug
+```
+
+On Windows, run `gradlew.bat :app:assembleDebug`. The APK is written to
+`app/build/outputs/apk/debug/app-debug.apk`. Copy it to an Android 10+ phone and open the
+APK to install. For USB installation, run:
+
+```shell
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+Android may ask you to allow installs from the app used to open the APK. ADB is optional
+and is never needed at runtime.
+
+### General use: install the APK
+
+No source checkout, Android Studio, JDK or ADB is needed to use a published build. Download
+[`furyai.apk` from the latest GitHub release](https://github.com/SUJITHCHALLA12/furyAi/releases/download/latest/furyai.apk)
+on your Android 10+ phone and open it to install. If Android prompts you, allow the browser
+or file manager you used to install unknown apps, then retry the APK. Only install APKs from
+a source you trust.
+
+After installing, follow [First setup](#first-setup). In Setup, choose a planner provider
+and enter your own API key (and, for an OpenAI-compatible provider, its endpoint and model).
+Fury does not include or provide an API key; provider usage may be subject to that provider's
+terms and charges.
+
 ## Build
 
 From the repository root:
@@ -77,16 +126,6 @@ On Windows, use `gradlew.bat`. The debug APK is written to
 not prove that microphone, Accessibility, screen capture, overlays or MIUI background
 behavior work on a physical phone.
 
-### Install for development
-
-Copy the debug APK to the phone and open it, or install it over USB with:
-
-```shell
-adb install -r app/build/outputs/apk/debug/app-debug.apk
-```
-
-ADB is only an optional developer install tool. The app does not use ADB at runtime.
-
 ## First setup
 
 1. Install and open Fury.
@@ -99,7 +138,7 @@ ADB is only an optional developer install tool. The app does not use ADB at runt
    Fury does not currently read this setting as a readiness check.
 5. Choose Gemini or the OpenAI-compatible provider in Setup. Enter its model and API key;
    for the custom provider, also enter its endpoint. Select **Test connection** for the
-   selected provider. Gemini defaults to `gemini-2.5-flash`.
+   selected provider. Gemini defaults to `gemini-3.8-flash`.
 6. Hands-free wake runs on openWakeWord (free, on-device, no key). Out of the box the
    bundled stand-in model answers to "Hey Jarvis"; train the real "Fury" model and add
    it at `app/src/main/assets/oww/fury.onnx` as described in `docs/WAKE-WORD.md`. The
@@ -144,6 +183,9 @@ install. The app does not have an in-app notes editor.
 - Android backup is disabled and cleartext network traffic is disabled in the manifest.
 - Activity entries exist in memory only and do not persist across process death. Current
   event calls do not save screenshots, API keys or raw command text.
+- Chat history is separately encrypted at rest in app-private storage. Messages matching
+  common credential/code patterns or long tokens are replaced before saving; review messages
+  before using chat because automatic privacy filtering is not exhaustive.
 - Saved skills persist their owner-written goal and action-kind trace in app-private
   preferences. They do not store the original task, typed values or screenshots. Review the
   goal before saving and each time before reuse.
@@ -152,8 +194,8 @@ install. The app does not have an in-app notes editor.
 
 ## Verification status
 
-The current workspace built the debug APK, passed `:app:lintDebug`, and passed
-`:app:testDebugUnitTest` with JDK 21 on 2026-11-29. Lint still reports non-fatal warnings.
+The current workspace passed `:app:lintDebug` and `:app:testDebugUnitTest` with JDK 21 on
+2026-12-02. Lint may report non-fatal warnings.
 Physical-device acceptance checks have not been run; no Android device is currently
 connected. Test Android 10 MediaProjection, Android 11+ screenshots, accessibility gestures
 and typing, app launching, confirmation, stop behavior, wake accuracy and MIUI background

@@ -103,6 +103,7 @@ class AgentEngine(
         val text = FuryPersona.withAddress(raw)
         FuryStateHolder.setPhase(FuryPhase.SPEAKING)
         FuryStateHolder.setLastSpoken(text)
+        FuryStateHolder.addChatMessage(fromUser = false, text = text)
         FuryStateHolder.addLog("FURY", "Spoken response")
 
         val ready = withTimeoutOrNull(5_000) { ttsReady.await() } ?: false
@@ -139,9 +140,98 @@ class AgentEngine(
         if (FuryPersona.startsWithGratitude(utterance)) {
             speak(FuryPersona.GRATITUDE_REPLY)
         }
+        if (!FuryPersona.isTaskUtterance(utterance)) {
+            replyToConversation(utterance)
+            return false
+        }
         runGoal(utterance, askUserConfirmation, maxSteps)
         return true
     }
+
+    private suspend fun replyToConversation(utterance: String) {
+        val useCustom = prefs.modelProvider == FuryPrefs.PROVIDER_OPENAI
+        val apiKey = if (useCustom) prefs.customKey else prefs.geminiKey
+        if (apiKey.isBlank()) {
+            FuryStateHolder.addLog("ERROR", "Planner key missing")
+            speak(
+                if (useCustom) {
+                    "Sir, my custom endpoint API key is missing. Add it in Setup, then arm me again."
+                } else {
+                    "Sir, my Gemini API key is missing. Add it in Setup, then arm me again."
+                }
+            )
+            return
+        }
+        if (useCustom && (prefs.customEndpoint.isBlank() || prefs.customModel.isBlank())) {
+            FuryStateHolder.addLog("ERROR", "Custom endpoint not configured")
+            speak("Sir, my custom endpoint needs a URL and a model name in Setup first.")
+            return
+        }
+
+        val reply = requestConversationReply(apiKey, utterance)
+            ?.trim()
+            ?.take(580)
+            ?.takeIf { it.isNotBlank() }
+        if (reply == null) {
+            FuryStateHolder.addLog("ERROR", "Conversation reply unavailable")
+            speak("Sorry boss, I couldn't get a text reply just now.")
+        } else {
+            speak(reply)
+        }
+    }
+
+    private suspend fun requestConversationReply(apiKey: String, prompt: String): String? =
+        suspendCancellableCoroutine { continuation ->
+            val useCustom = prefs.modelProvider == FuryPrefs.PROVIDER_OPENAI
+            val request = if (useCustom) {
+                Request.Builder()
+                    .url(PlannerProtocol.openAiUrl(prefs.customEndpoint))
+                    .header("Authorization", "Bearer $apiKey")
+                    .post(
+                        PlannerProtocol.openAiTextBody(prefs.customModel, prompt)
+                            .toRequestBody("application/json".toMediaType())
+                    )
+                    .build()
+            } else {
+                Request.Builder()
+                    .url(PlannerProtocol.geminiUrl(prefs.geminiModel))
+                    .header("x-goog-api-key", apiKey)
+                    .post(
+                        PlannerProtocol.geminiTextBody(prompt)
+                            .toRequestBody("application/json".toMediaType())
+                    )
+                    .build()
+            }
+
+            val call = client.newCall(request)
+            continuation.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: java.io.IOException) {
+                    Log.e(TAG, "Conversation request failed (${e.javaClass.simpleName})")
+                    if (continuation.isActive) continuation.resume(null)
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    val result = runCatching {
+                        response.use { resp ->
+                            if (!resp.isSuccessful) {
+                                Log.e(TAG, "Conversation HTTP ${resp.code}")
+                                return@use null
+                            }
+                            val body = resp.body?.string().orEmpty()
+                            if (useCustom) {
+                                PlannerProtocol.parseOpenAiText(body)
+                            } else {
+                                PlannerProtocol.parseGeminiText(body)
+                            }
+                        }
+                    }.onFailure {
+                        Log.e(TAG, "Conversation response rejected (${it.javaClass.simpleName})")
+                    }.getOrNull()
+                    if (continuation.isActive) continuation.resume(result)
+                }
+            })
+        }
 
     suspend fun runGoal(
         userGoal: String,
