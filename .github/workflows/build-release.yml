@@ -33,7 +33,7 @@ jobs:
       - name: Build signed release APK
         env:
           KEYSTORE_FILE: ${{ runner.temp }}/fury-release.keystore
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEYSTORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
@@ -65,7 +65,7 @@ jobs:
       - name: Build AAB and publish to GitHub Packages
         env:
           KEYSTORE_FILE: ${{ runner.temp }}/fury-release.keystore
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEYSTORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           USERNAME: ${{ github.actor }}
