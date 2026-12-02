@@ -21,6 +21,12 @@ until the acceptance steps below have been completed on that phone.
   for commands and spoken confirmation, and Android TextToSpeech replies.
 - **Accessibility:** reads visible UI nodes, taps, types, swipes, presses Back/Home, launches
   apps and performs one planner action per step.
+- **Quick commands:** a whole-utterance single-step request such as "open WhatsApp",
+  "go back" or "wait 5 seconds" is matched by a deterministic local layer and executed
+  through the same safety gates without a planner call, so it needs no API key and no
+  screen capture. The spoken app name is resolved to its installed package before the
+  gate check, so blocked and browser apps stay blocked even when named by label.
+  Anything longer, chained or ambiguous still goes to the planner.
 - **Run controls:** a floating capsule shows live status and provides Allow, Deny, Take
   control and Stop while the service is armed. Overlay behavior needs device verification.
 - **Screen capture:** Android 10 uses a user-approved MediaProjection foreground service;
