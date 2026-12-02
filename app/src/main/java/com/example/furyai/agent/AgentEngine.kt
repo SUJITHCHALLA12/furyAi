@@ -154,6 +154,21 @@ class AgentEngine(
             speak("Boss, please enable furyAi in Accessibility Settings first.")
             return
         }
+        // Quick commands: a whole-utterance single-step task runs locally with
+        // no planner call, so it needs no API key and no screen capture. The
+        // gate check still runs before anything acts (see runQuickCommand).
+        val quick = QuickCommands.parse(userGoal)?.let { action ->
+            if (action.action == "launch") {
+                val pkg = resolveInstalledPackage(action.packageName.orEmpty())
+                if (pkg == null) null else action.copy(packageName = pkg)
+            } else {
+                action
+            }
+        }
+        if (quick != null) {
+            runQuickCommand(service, quick, userGoal)
+            return
+        }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R && !ScreenCapture.isRunning) {
             FuryStateHolder.addLog("ERROR", "Screen capture is not enabled")
             speak("Please enable Screen capture in Setup before starting a task.")
@@ -378,6 +393,126 @@ class AgentEngine(
 
         FuryStateHolder.setPhase(FuryPhase.ERROR)
         speak("Boss, I reached the step limit before finishing that task.")
+    }
+
+    /**
+     * Resolves a spoken app name to an installed package, mirroring the
+     * service's own label matching (exact label first, then contains). A
+     * dotted value that is itself launchable is taken as a package name.
+     * Returns null when nothing matches, so the caller falls back to the
+     * planner instead of guessing.
+     */
+    private fun resolveInstalledPackage(name: String): String? {
+        val pm = appContext.packageManager
+        val candidates = listOf(name, name.removeSuffix(" app"))
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+        if (candidates.isEmpty()) return null
+        val apps = pm.getInstalledApplications(0)
+        for (candidate in candidates) {
+            if (candidate.contains('.') && pm.getLaunchIntentForPackage(candidate) != null) {
+                return candidate
+            }
+            apps.firstOrNull {
+                pm.getApplicationLabel(it).toString().equals(candidate, ignoreCase = true)
+            }?.let { return it.packageName }
+            apps.firstOrNull {
+                pm.getApplicationLabel(it).toString().contains(candidate, ignoreCase = true)
+            }?.let { return it.packageName }
+        }
+        return null
+    }
+
+    /**
+     * Executes one [QuickCommands] action through the same deterministic gate
+     * as a planner action. The gate sees the resolved package for a launch, so
+     * blocked and browser apps stay blocked/handed off even when named by
+     * label. CONFIRM cannot arise here (no confirm flag, no label or screen
+     * text), but if it ever did it fails closed to a takeover.
+     */
+    private suspend fun runQuickCommand(
+        service: AutopilotAccessibilityService,
+        action: AgentAction,
+        userGoal: String
+    ) {
+        FuryStateHolder.setPhase(FuryPhase.EXECUTING)
+        FuryStateHolder.consumeTakeControlRequest() // drop any stale press from before this run
+        FuryStateHolder.addLog("ACTION", "Quick command: ${action.action}")
+
+        val (activePackage, focusedPassword) = withContext(Dispatchers.Main) {
+            service.activeAppPackage() to service.hasFocusedPasswordField()
+        }
+        val gate = AgentGates.check(
+            action = action.action,
+            activePackage = activePackage,
+            launchTarget = action.packageName,
+            targetLabel = "",
+            screenText = "",
+            focusedPassword = focusedPassword,
+            modelNeedsConfirm = false
+        )
+        when (gate) {
+            AgentGates.Decision.BLOCK -> {
+                FuryStateHolder.setPhase(FuryPhase.ERROR)
+                FuryStateHolder.addLog("ERROR", "Blocked app")
+                speak("I cannot control that app.")
+                return
+            }
+            AgentGates.Decision.HANDOFF -> {
+                FuryStateHolder.setPhase(FuryPhase.CONFIRMING)
+                FuryStateHolder.addLog("ERROR", "Browser handoff", "A browser is the target; the run stops here")
+                speak("That opens a browser, boss. I stopped here — please finish it there.")
+                return
+            }
+            AgentGates.Decision.TAKEOVER, AgentGates.Decision.CONFIRM -> {
+                FuryStateHolder.setPhase(FuryPhase.CONFIRMING)
+                FuryStateHolder.addLog("ERROR", "Manual takeover required")
+                speak("This screen needs you to take control. I stopped here.")
+                return
+            }
+            AgentGates.Decision.ALLOW -> Unit
+        }
+
+        // Same trace discipline as planner runs (issue #19): action kind and
+        // package only, never the raw utterance beyond the saved goal text.
+        val traceStep = action.packageName
+            ?.takeIf { action.action == "launch" && it.isNotBlank() }
+            ?.let { "launch · $it" }
+            ?: action.action
+        FuryStateHolder.setLastRunTrace(FuryRunTrace(userGoal, listOf(traceStep)))
+
+        when (action.action) {
+            "launch" -> {
+                val target = action.packageName.orEmpty()
+                val label = runCatching {
+                    val pm = appContext.packageManager
+                    pm.getApplicationLabel(pm.getApplicationInfo(target, 0)).toString()
+                }.getOrDefault("that app")
+                if (withContext(Dispatchers.Main) { service.launchApp(target) }) {
+                    speak("Opening $label")
+                } else {
+                    FuryStateHolder.addLog("ERROR", "Quick launch failed")
+                    speak("I could not open that app.")
+                }
+            }
+            "back" -> {
+                withContext(Dispatchers.Main) {
+                    service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+                }
+                speak(FuryPersona.DONE_REPLY)
+            }
+            "home" -> {
+                withContext(Dispatchers.Main) {
+                    service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+                }
+                speak(FuryPersona.DONE_REPLY)
+            }
+            "wait" -> {
+                delay(((action.seconds ?: 1f).coerceIn(0.1f, 30f) * 1000).toLong())
+                speak(FuryPersona.DONE_REPLY)
+            }
+        }
     }
 
     /** The owner pressed Take control: stop the run gracefully and hand the phone over. */
