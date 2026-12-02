@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="Fury%20logo.png" alt="Fury logo" width="240">
+  <img src="fury-logo.png" alt="Fury logo" width="240">
 </p>
 
 # Fury
