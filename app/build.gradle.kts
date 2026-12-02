@@ -3,6 +3,7 @@
 import java.net.URL
 
 plugins {
+    id("maven-publish")
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -104,3 +105,33 @@ val downloadWakeModels = tasks.register("downloadWakeModels") {
     }
 }
 tasks.named("preBuild") { dependsOn(downloadWakeModels) }
+
+// Publish the signed release App Bundle (.aab) to GitHub Packages so it
+// shows under the repository's Packages section. The APK stays in
+// Releases. The package version carries the CI run number because GitHub
+// Packages refuses to overwrite an existing version. Credentials come
+// from the CI environment (USERNAME / TOKEN).
+afterEvaluate {
+    publishing {
+        publications {
+            create<MavenPublication>("releaseAab") {
+                groupId = "com.fury.agent"
+                artifactId = "furyai"
+                version = "1.0." + (System.getenv("GITHUB_RUN_NUMBER") ?: "1")
+                artifact(layout.buildDirectory.file("outputs/bundle/release/app-release.aab").get().asFile) {
+                    builtBy("bundleRelease")
+                }
+            }
+        }
+        repositories {
+            maven {
+                name = "GitHubPackages"
+                url = uri("https://maven.pkg.github.com/SUJITHCHALLA12/furyAi")
+                credentials {
+                    username = System.getenv("USERNAME") ?: ""
+                    password = System.getenv("TOKEN") ?: ""
+                }
+            }
+        }
+    }
+}
