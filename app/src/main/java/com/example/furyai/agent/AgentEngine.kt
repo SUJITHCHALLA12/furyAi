@@ -188,34 +188,49 @@ class AgentEngine(
 
     private suspend fun requestConversationReply(apiKey: String, prompt: String): String? =
         suspendCancellableCoroutine { continuation ->
-            val useCustom = prefs.modelProvider == FuryPrefs.PROVIDER_OPENAI
-            val request = if (useCustom) {
-                Request.Builder()
-                    .url(PlannerProtocol.openAiUrl(prefs.customEndpoint))
-                    .header("Authorization", "Bearer $apiKey")
-                    .post(
-                        PlannerProtocol.openAiTextBody(prefs.customModel, prompt)
-                            .toRequestBody("application/json".toMediaType())
-                    )
-                    .build()
+            val primary = if (prefs.modelProvider == FuryPrefs.PROVIDER_OPENAI) {
+                FuryPrefs.PROVIDER_OPENAI
             } else {
-                Request.Builder()
-                    .url(PlannerProtocol.geminiUrl(prefs.geminiModel))
-                    .header("x-goog-api-key", apiKey)
-                    .post(
-                        PlannerProtocol.geminiTextBody(prompt)
-                            .toRequestBody("application/json".toMediaType())
-                    )
-                    .build()
+                FuryPrefs.PROVIDER_GEMINI
             }
-
-            enqueueWithProviderRetry(request, continuation, "Conversation") { body ->
-                if (useCustom) {
-                    PlannerProtocol.parseOpenAiText(body)
+            // Keys go in headers, never in URLs or bodies, so they stay out of logs.
+            val providers = providerOrder().map { provider ->
+                val key = if (provider == primary) {
+                    apiKey
+                } else if (provider == FuryPrefs.PROVIDER_GEMINI) {
+                    prefs.geminiKey
                 } else {
-                    PlannerProtocol.parseGeminiText(body)
+                    prefs.customKey
+                }
+                if (provider == FuryPrefs.PROVIDER_OPENAI) {
+                    ProviderCall(
+                        name = providerDisplayName(provider),
+                        request = Request.Builder()
+                            .url(PlannerProtocol.openAiUrl(prefs.customEndpoint))
+                            .header("Authorization", "Bearer $key")
+                            .post(
+                                PlannerProtocol.openAiTextBody(prefs.customModel, prompt)
+                                    .toRequestBody("application/json".toMediaType())
+                            )
+                            .build(),
+                        parse = { body -> PlannerProtocol.parseOpenAiText(body) }
+                    )
+                } else {
+                    ProviderCall(
+                        name = providerDisplayName(provider),
+                        request = Request.Builder()
+                            .url(PlannerProtocol.geminiUrl(prefs.geminiModel))
+                            .header("x-goog-api-key", key)
+                            .post(
+                                PlannerProtocol.geminiTextBody(prompt)
+                                    .toRequestBody("application/json".toMediaType())
+                            )
+                            .build(),
+                        parse = { body -> PlannerProtocol.parseGeminiText(body) }
+                    )
                 }
             }
+            enqueueWithFailover(providers, continuation, "Conversation")
         }
 
     suspend fun runGoal(
@@ -607,55 +622,117 @@ class AgentEngine(
         step: Int
     ): AgentAction? = suspendCancellableCoroutine { continuation ->
         val prompt = buildPrompt(goal, uiDump, history, appNotes)
-        val useCustom = prefs.modelProvider == FuryPrefs.PROVIDER_OPENAI
-        // The key goes in a header, not the URL or the body, so it stays out of logs.
-        val req = if (useCustom) {
-            Request.Builder()
-                .url(PlannerProtocol.openAiUrl(prefs.customEndpoint))
-                .header("Authorization", "Bearer $apiKey")
-                .post(
-                    PlannerProtocol.openAiBody(prefs.customModel, prompt, screenshotB64)
-                        .toRequestBody("application/json".toMediaType())
-                )
-                .build()
+        val primary = if (prefs.modelProvider == FuryPrefs.PROVIDER_OPENAI) {
+            FuryPrefs.PROVIDER_OPENAI
         } else {
-            Request.Builder()
-                .url(PlannerProtocol.geminiUrl(prefs.geminiModel))
-                .header("x-goog-api-key", apiKey)
-                .post(
-                    PlannerProtocol.geminiBody(prompt, screenshotB64)
-                        .toRequestBody("application/json".toMediaType())
-                )
-                .build()
+            FuryPrefs.PROVIDER_GEMINI
         }
-
         val startedNanos = System.nanoTime()
-        enqueueWithProviderRetry(req, continuation, "Planner") { body ->
-            val reply = if (useCustom) {
-                PlannerProtocol.parseOpenAi(body)
+        // The key goes in a header, not the URL or the body, so it stays out of logs.
+        val providers = providerOrder().map { provider ->
+            val key = if (provider == primary) {
+                apiKey
+            } else if (provider == FuryPrefs.PROVIDER_GEMINI) {
+                prefs.geminiKey
             } else {
-                PlannerProtocol.parseGemini(body)
+                prefs.customKey
             }
-            logStepMetrics(step, startedNanos, screenshotB64, reply.usage)
-            reply.action
+            if (provider == FuryPrefs.PROVIDER_OPENAI) {
+                ProviderCall(
+                    name = providerDisplayName(provider),
+                    request = Request.Builder()
+                        .url(PlannerProtocol.openAiUrl(prefs.customEndpoint))
+                        .header("Authorization", "Bearer $key")
+                        .post(
+                            PlannerProtocol.openAiBody(prefs.customModel, prompt, screenshotB64)
+                                .toRequestBody("application/json".toMediaType())
+                        )
+                        .build(),
+                    parse = { body ->
+                        val reply = PlannerProtocol.parseOpenAi(body)
+                        logStepMetrics(step, startedNanos, screenshotB64, reply.usage)
+                        reply.action
+                    }
+                )
+            } else {
+                ProviderCall(
+                    name = providerDisplayName(provider),
+                    request = Request.Builder()
+                        .url(PlannerProtocol.geminiUrl(prefs.geminiModel))
+                        .header("x-goog-api-key", key)
+                        .post(
+                            PlannerProtocol.geminiBody(prompt, screenshotB64)
+                                .toRequestBody("application/json".toMediaType())
+                        )
+                        .build(),
+                    parse = { body ->
+                        val reply = PlannerProtocol.parseGemini(body)
+                        logStepMetrics(step, startedNanos, screenshotB64, reply.usage)
+                        reply.action
+                    }
+                )
+            }
         }
+        enqueueWithFailover(providers, continuation, "Planner")
     }
 
+    /** One configured provider's ready-to-send call plus how to read its reply. */
+    private class ProviderCall<T>(
+        val name: String,
+        val request: Request,
+        val parse: (String) -> T?
+    )
+
     /**
-     * Enqueues [request] and resumes [continuation] with the parsed body.
-     *
-     * HTTP 429/503 mean the provider is busy (Gemini answers an overloaded
-     * model with 503 several times a day), so those are retried with
-     * backoff — up to [MAX_PROVIDER_ATTEMPTS] attempts — before the call
-     * is treated as failed. Every other outcome behaves exactly like a
-     * single call. Cancellation still wins instantly: it cancels the
-     * in-flight call and drops any pending retry, so Stop keeps working.
+     * The providers a model call may use, best first: the selected provider,
+     * then — when failover is on and the other provider is fully configured —
+     * the other one. The owner's strategy is several free APIs, never a paid
+     * one, so a busy or exhausted primary must not end the step.
      */
-    private fun <T> enqueueWithProviderRetry(
-        request: Request,
+    private fun providerOrder(): List<String> {
+        val primary = if (prefs.modelProvider == FuryPrefs.PROVIDER_OPENAI) {
+            FuryPrefs.PROVIDER_OPENAI
+        } else {
+            FuryPrefs.PROVIDER_GEMINI
+        }
+        val order = mutableListOf(primary)
+        if (prefs.failoverEnabled) {
+            val secondary = if (primary == FuryPrefs.PROVIDER_GEMINI) {
+                FuryPrefs.PROVIDER_OPENAI
+            } else {
+                FuryPrefs.PROVIDER_GEMINI
+            }
+            val configured = if (secondary == FuryPrefs.PROVIDER_GEMINI) {
+                prefs.geminiKey.isNotBlank()
+            } else {
+                prefs.customEndpoint.isNotBlank() && prefs.customModel.isNotBlank() &&
+                    prefs.customKey.isNotBlank()
+            }
+            if (configured) order.add(secondary)
+        }
+        return order
+    }
+
+    private fun providerDisplayName(provider: String): String =
+        if (provider == FuryPrefs.PROVIDER_GEMINI) "Gemini" else "custom endpoint"
+
+    /**
+     * Runs a model call across [providers] in order and resumes
+     * [continuation] with the first usable parsed reply.
+     *
+     * Per provider, HTTP 429/503 (provider busy — Gemini answers an
+     * overloaded model with 503 several times a day) are retried with
+     * backoff up to [MAX_PROVIDER_ATTEMPTS] attempts. A provider that
+     * still cannot produce a usable reply hands the call to the next
+     * configured provider (failover), and the switch is written to the
+     * activity log so the owner can see it happened. Cancellation still
+     * wins instantly: it cancels the in-flight call and drops any
+     * pending retry or failover, so Stop keeps working.
+     */
+    private fun <T> enqueueWithFailover(
+        providers: List<ProviderCall<T>>,
         continuation: CancellableContinuation<T?>,
-        logTag: String,
-        parse: (String) -> T?
+        logTag: String
     ) {
         val retryHandler = android.os.Handler(android.os.Looper.getMainLooper())
         var cancelled = false
@@ -666,14 +743,35 @@ class AgentEngine(
             currentCall?.cancel()
         }
 
-        fun attempt(n: Int) {
+        fun attemptProvider(providerIndex: Int, n: Int) {
             if (cancelled || !continuation.isActive) return
-            val call = client.newCall(request)
+            val provider = providers[providerIndex]
+
+            fun moveOn(reason: String) {
+                val next = providerIndex + 1
+                if (next < providers.size && !cancelled && continuation.isActive) {
+                    Log.w(
+                        TAG,
+                        "$logTag ${provider.name} unavailable ($reason) — " +
+                            "failing over to ${providers[next].name}"
+                    )
+                    FuryStateHolder.addLog(
+                        "MODEL",
+                        "${provider.name} unavailable ($reason) — " +
+                            "switched to ${providers[next].name}"
+                    )
+                    attemptProvider(next, 1)
+                } else if (continuation.isActive) {
+                    continuation.resume(null)
+                }
+            }
+
+            val call = client.newCall(provider.request)
             currentCall = call
             call.enqueue(object : Callback {
                 override fun onFailure(call: Call, e: java.io.IOException) {
                     Log.e(TAG, "$logTag request failed (${e.javaClass.simpleName})")
-                    if (continuation.isActive) continuation.resume(null)
+                    moveOn("network error")
                 }
 
                 override fun onResponse(call: Call, response: Response) {
@@ -686,27 +784,31 @@ class AgentEngine(
                                 "($n/${MAX_PROVIDER_ATTEMPTS - 1})"
                         )
                         retryHandler.postDelayed(
-                            { attempt(n + 1) },
+                            { attemptProvider(providerIndex, n + 1) },
                             PROVIDER_RETRY_DELAYS_MS[n - 1]
                         )
                         return
                     }
+                    if (!response.isSuccessful) {
+                        response.close()
+                        Log.e(TAG, "$logTag HTTP $code")
+                        moveOn("HTTP $code")
+                        return
+                    }
                     val result = runCatching {
-                        response.use { resp ->
-                            if (!resp.isSuccessful) {
-                                Log.e(TAG, "$logTag HTTP ${resp.code}")
-                                return@use null
-                            }
-                            parse(resp.body?.string().orEmpty())
-                        }
+                        response.use { resp -> provider.parse(resp.body?.string().orEmpty()) }
                     }.onFailure {
                         Log.e(TAG, "$logTag response rejected (${it.javaClass.simpleName})")
                     }.getOrNull()
-                    if (continuation.isActive) continuation.resume(result)
+                    if (result != null) {
+                        if (continuation.isActive) continuation.resume(result)
+                    } else {
+                        moveOn("unusable reply")
+                    }
                 }
             })
         }
-        attempt(1)
+        attemptProvider(0, 1)
     }
 
     /** Issue #17: per-step planner latency, frame size and token usage, when reported. */

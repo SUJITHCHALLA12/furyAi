@@ -46,6 +46,7 @@ fun SettingsScreen(
     customEndpoint: String,
     customModel: String,
     customKey: String,
+    failoverEnabled: Boolean,
     onSaveModelConfig: (String, String, String, String, String) -> Unit,
     schedules: List<com.example.furyai.data.FurySchedule>,
     onAddSchedule: (Int, Int, String) -> Unit,
@@ -53,6 +54,7 @@ fun SettingsScreen(
     onRemoveSchedule: (com.example.furyai.data.FurySchedule) -> Unit,
     onSpeechRateChange: (Float) -> Unit,
     onFollowUpToggle: (Boolean) -> Unit,
+    onFailoverToggle: (Boolean) -> Unit,
     onRequestMic: () -> Unit,
     onOpenAccessibility: () -> Unit,
     onOpenAppDetails: () -> Unit,
@@ -223,6 +225,14 @@ fun SettingsScreen(
                     color = if (testSucceeded) FuryColors.Emerald else FuryColors.Amber
                 )
             }
+
+            SwitchRow(
+                title = "Automatic failover",
+                subtitle = "If the selected provider stays busy or runs out of quota, " +
+                    "Fury continues on the other configured provider instead of failing",
+                checked = failoverEnabled,
+                onCheckedChange = onFailoverToggle
+            )
         }
 
         SettingsCard(title = "Scheduled Tasks") {

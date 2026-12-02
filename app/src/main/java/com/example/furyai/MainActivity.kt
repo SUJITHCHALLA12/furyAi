@@ -86,6 +86,7 @@ fun FuryAiApp() {
     }
     var speechRate by remember { mutableFloatStateOf(prefs.speechRate) }
     var followUpEnabled by remember { mutableStateOf(prefs.followUpGratitudeWindow) }
+    var failoverEnabled by remember { mutableStateOf(prefs.failoverEnabled) }
 
     var hasMic by remember { mutableStateOf(false) }
     var hasAccessibility by remember { mutableStateOf(false) }
@@ -300,6 +301,7 @@ fun FuryAiApp() {
                     customEndpoint = customEndpoint,
                     customModel = customModel,
                     customKey = customKey,
+                    failoverEnabled = failoverEnabled,
                     onSaveModelConfig = { provider, gModel, endpoint, cModel, cKey ->
                         modelProvider = provider
                         geminiModel = gModel.trim().ifBlank { FuryPrefs.DEFAULT_GEMINI_MODEL }
@@ -337,6 +339,10 @@ fun FuryAiApp() {
                     onFollowUpToggle = {
                         followUpEnabled = it
                         prefs.followUpGratitudeWindow = it
+                    },
+                    onFailoverToggle = {
+                        failoverEnabled = it
+                        prefs.failoverEnabled = it
                     },
                     onRequestMic = { permissionLauncher.launch(perms) },
                     onOpenAccessibility = {

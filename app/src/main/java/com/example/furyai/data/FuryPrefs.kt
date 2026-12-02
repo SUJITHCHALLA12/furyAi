@@ -103,6 +103,14 @@ class FuryPrefs(context: Context) {
         get() = prefs.getBoolean("followup_window", true)
         set(value) = prefs.edit().putBoolean("followup_window", value).apply()
 
+    // Automatic provider failover (owner's multi-free-API strategy): when the
+    // selected provider stays unavailable — busy (429/503) or out of quota —
+    // a model call continues on the other configured provider instead of
+    // failing. On unless the owner turns it off in Settings.
+    var failoverEnabled: Boolean
+        get() = prefs.getBoolean("failover_enabled", true)
+        set(value) = prefs.edit().putBoolean("failover_enabled", value).apply()
+
     companion object {
         const val PROVIDER_GEMINI = "gemini"
         const val PROVIDER_OPENAI = "openai"
