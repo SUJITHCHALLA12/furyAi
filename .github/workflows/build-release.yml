@@ -28,6 +28,7 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew :app:testDebugUnitTest --stacktrace
+
       - name: Build signed release APK
         env:
           KEYSTORE_FILE: ${{ runner.temp }}/fury-release.keystore
@@ -41,6 +42,9 @@ jobs:
       - name: Prepare APK asset
         run: cp app/build/outputs/apk/release/app-release.apk furyai.apk
 
+      - name: Prepare source asset
+        run: git archive --format=zip -o furyai-source.zip HEAD
+
       - name: Publish to Releases (latest)
         uses: softprops/action-gh-release@v2
         with:
@@ -50,5 +54,8 @@ jobs:
             Fury (furyAi) - standalone Android autopilot.
             Install furyai.apk on Android 10+ (minSdk 29).
             Signed release build from the main branch, published automatically by CI. Updates install over previous versions.
-          files: furyai.apk
+            Source code of this exact build: furyai-source.zip
+          files: |
+            furyai.apk
+            furyai-source.zip
           make_latest: true
