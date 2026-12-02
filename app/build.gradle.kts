@@ -110,7 +110,10 @@ tasks.named("preBuild") { dependsOn(downloadWakeModels) }
 // shows under the repository's Packages section. The APK stays in
 // Releases. The package version carries the CI run number because GitHub
 // Packages refuses to overwrite an existing version. Credentials come
-// from the CI environment (USERNAME / TOKEN).
+// from the CI environment (USERNAME / TOKEN). GitHub Packages requires
+// the repository owner in the registry URL (and the login name) to be
+// lowercase — with the uppercase form the uploads are accepted but the
+// package never appears under the account.
 afterEvaluate {
     publishing {
         publications {
@@ -126,9 +129,9 @@ afterEvaluate {
         repositories {
             maven {
                 name = "GitHubPackages"
-                url = uri("https://maven.pkg.github.com/SUJITHCHALLA12/furyAi")
+                url = uri("https://maven.pkg.github.com/sujithchalla12/furyAi")
                 credentials {
-                    username = System.getenv("USERNAME") ?: ""
+                    username = (System.getenv("USERNAME") ?: "").lowercase()
                     password = System.getenv("TOKEN") ?: ""
                 }
             }
