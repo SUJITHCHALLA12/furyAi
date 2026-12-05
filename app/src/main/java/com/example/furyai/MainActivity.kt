@@ -33,6 +33,7 @@ import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import kotlin.coroutines.resume
 import com.example.furyai.accessibility.AutopilotAccessibilityService
 import com.example.furyai.accessibility.CaptureService
 import com.example.furyai.accessibility.ScreenCapture
@@ -104,8 +105,38 @@ fun FuryAiApp() {
         mutableStateOf(com.example.furyai.data.SavedSkillStore.load(context))
     }
     var speechRate by remember { mutableFloatStateOf(prefs.speechRate) }
+    var ttsPitch by remember { mutableFloatStateOf(prefs.ttsPitch) }
+    var ttsVoiceName by remember { mutableStateOf(prefs.ttsVoiceName) }
+    var voiceNames by remember { mutableStateOf<List<String>>(emptyList()) }
     var followUpEnabled by remember { mutableStateOf(prefs.followUpGratitudeWindow) }
     var failoverEnabled by remember { mutableStateOf(prefs.failoverEnabled) }
+
+    // Voice changing: list the TTS voices installed on this phone once, for
+    // the Settings voice picker. A throwaway engine instance is used and shut
+    // down immediately; Fury's own engine applies the saved choice when it
+    // speaks.
+    LaunchedEffect(Unit) {
+        voiceNames = try {
+            kotlin.coroutines.suspendCoroutine { cont ->
+                var probe: android.speech.tts.TextToSpeech? = null
+                probe = android.speech.tts.TextToSpeech(context.applicationContext) { status ->
+                    val names = if (status == android.speech.tts.TextToSpeech.SUCCESS) {
+                        try {
+                            probe?.voices?.map { it.name }?.sorted() ?: emptyList()
+                        } catch (e: Exception) {
+                            emptyList()
+                        }
+                    } else {
+                        emptyList()
+                    }
+                    probe?.shutdown()
+                    cont.resume(names)
+                }
+            }
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
 
     var hasMic by remember { mutableStateOf(false) }
     var hasAccessibility by remember { mutableStateOf(false) }
@@ -382,6 +413,17 @@ fun FuryAiApp() {
                     onSpeechRateChange = {
                         speechRate = it
                         prefs.speechRate = it
+                    },
+                    ttsPitch = ttsPitch,
+                    ttsVoiceName = ttsVoiceName,
+                    voiceNames = voiceNames,
+                    onTtsPitchChange = {
+                        ttsPitch = it
+                        prefs.ttsPitch = it
+                    },
+                    onTtsVoiceChange = {
+                        ttsVoiceName = it
+                        prefs.ttsVoiceName = it
                     },
                     onFollowUpToggle = {
                         followUpEnabled = it

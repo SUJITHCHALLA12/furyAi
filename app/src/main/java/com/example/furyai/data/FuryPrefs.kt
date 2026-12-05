@@ -99,6 +99,16 @@ class FuryPrefs(context: Context) {
         get() = prefs.getFloat("speech_rate", 1.02f)
         set(value) = prefs.edit().putFloat("speech_rate", value).apply()
 
+    // Voice changing (owner's ask, 2026-12-05): which installed TTS voice Fury
+    // speaks with, and its pitch. Empty voice name = the engine's default voice.
+    var ttsVoiceName: String
+        get() = prefs.getString("tts_voice_name", "") ?: ""
+        set(value) = prefs.edit().putString("tts_voice_name", value).apply()
+
+    var ttsPitch: Float
+        get() = prefs.getFloat("tts_pitch", 1.0f)
+        set(value) = prefs.edit().putFloat("tts_pitch", value).apply()
+
     var followUpGratitudeWindow: Boolean
         get() = prefs.getBoolean("followup_window", true)
         set(value) = prefs.edit().putBoolean("followup_window", value).apply()

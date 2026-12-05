@@ -53,6 +53,11 @@ fun SettingsScreen(
     onToggleSchedule: (com.example.furyai.data.FurySchedule, Boolean) -> Unit,
     onRemoveSchedule: (com.example.furyai.data.FurySchedule) -> Unit,
     onSpeechRateChange: (Float) -> Unit,
+    ttsPitch: Float,
+    ttsVoiceName: String,
+    voiceNames: List<String>,
+    onTtsPitchChange: (Float) -> Unit,
+    onTtsVoiceChange: (String) -> Unit,
     onFollowUpToggle: (Boolean) -> Unit,
     onFailoverToggle: (Boolean) -> Unit,
     onRequestMic: () -> Unit,
@@ -408,6 +413,60 @@ fun SettingsScreen(
                 onValueChange = onSpeechRateChange,
                 valueRange = 0.8f..1.35f
             )
+
+            Text(
+                text = "Voice Pitch (${String.format("%.2f", ttsPitch)}x)",
+                style = MaterialTheme.typography.bodyMedium,
+                color = FuryColors.TextPrimary
+            )
+            Slider(
+                value = ttsPitch,
+                onValueChange = onTtsPitchChange,
+                valueRange = 0.5f..2.0f
+            )
+
+            var voiceMenuOpen by remember { mutableStateOf(false) }
+            Text(
+                text = "Voice",
+                style = MaterialTheme.typography.bodyMedium,
+                color = FuryColors.TextPrimary
+            )
+            Box {
+                OutlinedButton(
+                    onClick = { voiceMenuOpen = true },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(ttsVoiceName.ifBlank { "Default (system voice)" })
+                }
+                DropdownMenu(
+                    expanded = voiceMenuOpen,
+                    onDismissRequest = { voiceMenuOpen = false }
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Default (system voice)") },
+                        onClick = {
+                            onTtsVoiceChange("")
+                            voiceMenuOpen = false
+                        }
+                    )
+                    voiceNames.forEach { name ->
+                        DropdownMenuItem(
+                            text = { Text(name) },
+                            onClick = {
+                                onTtsVoiceChange(name)
+                                voiceMenuOpen = false
+                            }
+                        )
+                    }
+                }
+            }
+            if (voiceNames.isEmpty()) {
+                Text(
+                    text = "No extra voices found — install voices in your phone's Text-to-speech settings to add choices here.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = FuryColors.TextMuted
+                )
+            }
 
             SwitchRow(
                 title = "Post-task \"Thanks\" window",

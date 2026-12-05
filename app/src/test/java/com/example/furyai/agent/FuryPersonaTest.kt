@@ -33,7 +33,11 @@ class FuryPersonaTest {
 
     @Test
     fun spokenResponsesGetRespectfulAddress() {
-        assertEquals("Finished, boss.", FuryPersona.withAddress("Finished."))
+        // The appended address alternates between "boss" and "sir" (owner's
+        // ask, 2026-12-05), so two consecutive lines carry one of each.
+        val first = FuryPersona.withAddress("Finished.")
+        val second = FuryPersona.withAddress("Finished.")
+        assertEquals(setOf("Finished, boss.", "Finished, sir."), setOf(first, second))
         assertEquals("Anytime for you, sir", FuryPersona.withAddress("Anytime for you, sir"))
     }
 }

@@ -124,6 +124,17 @@ class AgentEngine(
 
         val accepted = withContext(Dispatchers.Main) {
             tts.setSpeechRate(prefs.speechRate)
+            tts.setPitch(prefs.ttsPitch)
+            // Voice changing: apply the owner's chosen TTS voice when one is
+            // set and still installed; otherwise the engine default speaks.
+            val chosenVoice = prefs.ttsVoiceName
+            if (chosenVoice.isNotBlank()) {
+                try {
+                    tts.voices?.firstOrNull { it.name == chosenVoice }?.let { tts.voice = it }
+                } catch (e: Exception) {
+                    Log.w(TAG, "TTS voice unavailable: $chosenVoice")
+                }
+            }
             tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, id) != TextToSpeech.ERROR
         }
         if (!accepted) {

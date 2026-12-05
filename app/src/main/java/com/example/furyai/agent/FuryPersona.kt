@@ -2,7 +2,9 @@ package com.example.furyai.agent
 
 /**
  * Fury's voice and the rules that decide how it talks and how it reads answers.
- * Every spoken line passes through [withAddress], so Fury always says "sir" or "boss".
+ * Every spoken line passes through [withAddress], so Fury always says "sir" or
+ * "boss" — alternating between the two so the same word does not repeat on
+ * every line (the owner's ask, 2026-12-05).
  */
 object FuryPersona {
 
@@ -82,6 +84,12 @@ object FuryPersona {
     /** True when tapping this label would send, pay, delete or otherwise commit something. */
     fun isRiskyTarget(label: String): Boolean = riskyTarget.containsMatchIn(label)
 
+    // Alternates the appended address between "boss" and "sir", line by line.
+    private val addressFlip = java.util.concurrent.atomic.AtomicInteger(0)
+
+    private fun nextAddress(): String =
+        if (addressFlip.getAndIncrement() % 2 == 0) "boss" else "sir"
+
     /** Makes sure a spoken line ends with a form of address. */
     fun withAddress(text: String): String {
         if (text.isBlank()) return "Boss."
@@ -89,6 +97,6 @@ object FuryPersona {
         val trimmed = text.trimEnd()
         val punct = trimmed.takeLastWhile { it in ".!?" }
         val body = trimmed.dropLast(punct.length).trimEnd().trimEnd(',')
-        return "$body, boss$punct"
+        return "$body, ${nextAddress()}$punct"
     }
 }
