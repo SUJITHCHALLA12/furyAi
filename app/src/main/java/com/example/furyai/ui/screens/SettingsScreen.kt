@@ -58,6 +58,7 @@ fun SettingsScreen(
     onRequestMic: () -> Unit,
     onOpenAccessibility: () -> Unit,
     onOpenAppDetails: () -> Unit,
+    onOpenAutostart: () -> Unit,
     onRequestScreenCapture: () -> Unit,
     onStopScreenCapture: () -> Unit,
     onRequestBatteryExemption: () -> Unit
@@ -380,10 +381,17 @@ fun SettingsScreen(
 
         SettingsCard(title = "Keep Fury available on MIUI") {
             Text(
-                text = "MIUI may pause background services. In Fury's app settings, enable Autostart, set Battery saver to No restrictions, and allow background pop-up windows. Lock Fury in Recents. Labels vary by MIUI version.",
+                text = "Fury now brings its wake-word listening back by itself — after a reboot, " +
+                    "after being swiped away, and when you reopen the app — as long as you left " +
+                    "it armed. MIUI can still block those restarts: enable Autostart below, set " +
+                    "Battery saver to No restrictions, and allow background pop-up windows. " +
+                    "Lock Fury in Recents. Labels vary by MIUI version.",
                 style = MaterialTheme.typography.bodySmall,
                 color = FuryColors.TextMuted
             )
+            OutlinedButton(onClick = onOpenAutostart, modifier = Modifier.fillMaxWidth()) {
+                Text("Open Autostart settings")
+            }
             OutlinedButton(onClick = onOpenAppDetails, modifier = Modifier.fillMaxWidth()) {
                 Text("Open Fury app settings")
             }

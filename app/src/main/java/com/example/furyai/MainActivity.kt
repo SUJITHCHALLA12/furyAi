@@ -2,6 +2,8 @@ package com.example.furyai
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -51,6 +53,23 @@ private enum class FuryTab(val label: String) {
     HISTORY("History"),
     ACTIVITY("Activity"),
     SETTINGS("Setup")
+}
+
+/**
+ * True when the owner has enabled Fury's accessibility service in system
+ * settings — the setting is the source of truth. The Setup screen used to
+ * read only the live service instance, so after Android or MIUI killed the
+ * process the row showed the service as off even though the grant was
+ * still there, which looked like the permission had reset itself.
+ */
+private fun isAccessibilityServiceEnabled(context: Context): Boolean {
+    val expected = "${context.packageName}/" +
+        "com.example.furyai.accessibility.AutopilotAccessibilityService"
+    val enabled = Settings.Secure.getString(
+        context.contentResolver,
+        Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+    ).orEmpty()
+    return enabled.split(':').any { it.equals(expected, ignoreCase = true) }
 }
 
 class MainActivity : ComponentActivity() {
@@ -106,7 +125,8 @@ fun FuryAiApp() {
             context,
             Manifest.permission.RECORD_AUDIO
         ) == PackageManager.PERMISSION_GRANTED
-        hasAccessibility = AutopilotAccessibilityService.instance != null
+        hasAccessibility = AutopilotAccessibilityService.instance != null ||
+            isAccessibilityServiceEnabled(context)
         // Android 11+ captures through AccessibilityService.takeScreenshot.
         // MediaProjection is required only on Android 10 (API 29).
         hasScreenCapture = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R || ScreenCapture.isRunning
@@ -165,6 +185,22 @@ fun FuryAiApp() {
         refreshSystemChecks()
     }
 
+    // If the owner left wake listening on, reopening the app brings it back:
+    // the armed state used to live only in memory, so once MIUI or Android
+    // killed the service process, Fury stayed off until it was re-armed by
+    // hand — the "permissions reset" the owner kept hitting. The persisted
+    // intent (FuryPrefs.wakeEnabled) plus this resume fixes that; a revoked
+    // mic permission still routes through the normal Arm flow instead.
+    LaunchedEffect(Unit) {
+        val micGranted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        if (prefs.wakeEnabled && micGranted) {
+            startFuryService()
+        }
+    }
+
     // Cinematic opening: rings unlock like a vault, the eye flames up,
     // then the app fades in. Shows once per cold start; tap skips it.
     var showSplash by remember { mutableStateOf(true) }
@@ -221,6 +257,9 @@ fun FuryAiApp() {
                         if (!uiState.isArmed) {
                             permissionLauncher.launch(perms)
                         } else {
+                            // Explicit disarm: clear the persisted intent too,
+                            // or the boot/task-removed restarts would undo it.
+                            prefs.wakeEnabled = false
                             context.stopService(Intent(context, WakeWordService::class.java))
                         }
                     },
@@ -362,6 +401,29 @@ fun FuryAiApp() {
                                 data = Uri.parse("package:${context.packageName}")
                             }
                         )
+                    },
+                    onOpenAutostart = {
+                        // MIUI's own Autostart switch — the setting that decides
+                        // whether Fury may restart itself after a reboot or a
+                        // swipe-away. Falls back to Fury's app-details page on
+                        // devices without MIUI's security centre.
+                        val autostartIntent = Intent().setComponent(
+                            ComponentName(
+                                "com.miui.securitycenter",
+                                "com.miui.permcenter.autostart.AutoStartManagementActivity"
+                            )
+                        )
+                        val opened = runCatching {
+                            context.startActivity(autostartIntent)
+                            true
+                        }.getOrDefault(false)
+                        if (!opened) {
+                            context.startActivity(
+                                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                    data = Uri.parse("package:${context.packageName}")
+                                }
+                            )
+                        }
                     },
                     onRequestScreenCapture = {
                         val manager = context.getSystemService(MediaProjectionManager::class.java)

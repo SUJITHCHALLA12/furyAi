@@ -111,6 +111,16 @@ class FuryPrefs(context: Context) {
         get() = prefs.getBoolean("failover_enabled", true)
         set(value) = prefs.edit().putBoolean("failover_enabled", value).apply()
 
+    // The owner's standing intent: wake listening was left ON. The boot
+    // receiver, the task-removed restart and the app's auto-resume all read
+    // this, so listening survives a reboot or the app being swiped away
+    // instead of silently staying off until Fury is re-armed by hand.
+    // Set when the owner arms Fury or wakes it manually; cleared only by an
+    // explicit stop (the notification's Stop action or disarming in the app).
+    var wakeEnabled: Boolean
+        get() = prefs.getBoolean("wake_enabled", false)
+        set(value) = prefs.edit().putBoolean("wake_enabled", value).apply()
+
     companion object {
         const val PROVIDER_GEMINI = "gemini"
         const val PROVIDER_OPENAI = "openai"

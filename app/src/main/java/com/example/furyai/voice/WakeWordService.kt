@@ -59,6 +59,13 @@ class WakeWordService : Service() {
         private const val CHANNEL_ID = "furyai_voice_channel"
         private const val NOTIF_ID = 1001
         private const val STANDBY = "furyAi standing by, boss..."
+
+        // Wake-audio retry policy: a busy mic or a broken ONNX session pauses
+        // listening briefly instead of ending it (see waitForTrigger).
+        private const val WAKE_RETRY_INITIAL_MS = 2_000L
+        private const val WAKE_RETRY_MAX_MS = 30_000L
+        private const val WAKE_REBUILD_AFTER_FAILURES = 3
+        private const val MAX_CONSECUTIVE_READ_ERRORS = 50
     }
 
     /** What woke the loop: the wake word, the manual button, or a typed command. */
@@ -82,6 +89,12 @@ class WakeWordService : Service() {
     private var edgeOrb: EdgeOrbOverlay? = null
     private var wakeLock: PowerManager.WakeLock? = null
 
+    // Owned by the listening loop: created when it starts, closed in its
+    // finally block. waitForTrigger may swap it for a fresh one after
+    // repeated failures, so it is a field rather than a loop local.
+    @Volatile
+    private var wakeDetector: OpenWakeWordDetector? = null
+
     @Volatile
     private var manualWakeRequested = false
 
@@ -102,13 +115,21 @@ class WakeWordService : Service() {
         )
 
         // The listening notification's Stop action ends everything, like disarming.
+        // It is also the one place the persisted "left on" intent is cleared:
+        // a system kill or a swipe-away must never read as the owner turning
+        // Fury off, or the boot/task-removed restarts would stop working.
         if (intent?.action == ACTION_STOP) {
+            prefs.wakeEnabled = false
             stopFury()
             return START_NOT_STICKY
         }
 
         when (intent?.action) {
-            ACTION_MANUAL_WAKE -> manualWakeRequested = true
+            ACTION_START -> prefs.wakeEnabled = true
+            ACTION_MANUAL_WAKE -> {
+                prefs.wakeEnabled = true
+                manualWakeRequested = true
+            }
             ACTION_TEXT_COMMAND -> intent?.getStringExtra(EXTRA_COMMAND_TEXT)
                 ?.trim()
                 ?.takeIf { it.isNotEmpty() }
@@ -140,20 +161,35 @@ class WakeWordService : Service() {
         OpenWakeWordDetector.create(applicationContext)
 
     private suspend fun runFuryLoop(engine: AgentEngine) {
-        val wake = createWakeDetector()
+        wakeDetector = createWakeDetector()
         try {
-            if (wake == null) {
+            val detector = wakeDetector
+            if (detector == null) {
                 FuryStateHolder.setPhase(FuryPhase.ERROR)
                 FuryStateHolder.addLog("ERROR", "Wake word offline", "Wake-word models missing; manual wake still works")
                 engine.speak(
                     "Boss, I couldn't start the wake word. Use the Wake Fury button " +
                         "or a typed task instead."
                 )
+            } else {
+                // Name the phrase that actually wakes Fury, so a missing custom
+                // model is never mistaken for a dead microphone: without the
+                // trained fury.onnx the stand-in model answers to "Hey Jarvis".
+                FuryStateHolder.addLog(
+                    "WAKE",
+                    "Wake word ready",
+                    if (detector.usesCustomModel) {
+                        "Say \"Fury\" to wake me — listening on-device"
+                    } else {
+                        "Stand-in model: say \"Hey Jarvis\" to wake me. A trained " +
+                            "fury.onnx makes it \"Fury\" (see docs/WAKE-WORD.md)"
+                    }
+                )
             }
             FuryStateHolder.setPhase(FuryPhase.LISTENING_WAKE)
 
             while (currentCoroutineContext().isActive) {
-                val trigger = waitForTrigger(wake) ?: break
+                val trigger = waitForTrigger() ?: break
                 when (trigger) {
                     Trigger.Wake -> handleWakeInteraction(engine)
                     is Trigger.Text -> {
@@ -177,27 +213,70 @@ class WakeWordService : Service() {
         } finally {
             // Runs only after the audio loop has returned, so the detector is never used after close.
             listenJob = null
-            wake?.close()
+            wakeDetector?.close()
+            wakeDetector = null
         }
     }
 
-    /** Waits for the wake word, a manual wake, or a typed command. Returns null when cancelled. */
-    private suspend fun waitForTrigger(wake: OpenWakeWordDetector?): Trigger? {
-        if (wake == null) return waitWithoutWakeWord()
-        return try {
-            waitWithWakeWord(wake)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            // Keep manual wake and typed commands alive if AudioRecord cannot be opened.
-            Log.e(TAG, "Wake audio failed (${e.javaClass.simpleName})", e)
-            FuryStateHolder.addLog(
-                "ERROR",
-                "Wake word paused",
-                "Mic busy (${e.javaClass.simpleName}); typed commands and Wake Fury still work"
-            )
-            waitWithoutWakeWord()
+    /**
+     * Waits for the wake word, a manual wake, or a typed command. Returns null when cancelled.
+     *
+     * A mic or ONNX failure used to end wake-word listening for the rest of
+     * the process: the first exception dropped the loop into a manual-only
+     * mode, so Fury "stopped hearing" until the service was restarted by
+     * hand. Now a failure backs off, keeps manual and typed triggers live
+     * during the wait, rebuilds the detector after repeated failures, and
+     * retries — listening resumes on its own once the mic frees up.
+     */
+    private suspend fun waitForTrigger(): Trigger? {
+        if (wakeDetector == null) return waitWithoutWakeWord()
+        var failures = 0
+        var backoffMs = WAKE_RETRY_INITIAL_MS
+        while (currentCoroutineContext().isActive) {
+            val detector = wakeDetector ?: return waitWithoutWakeWord()
+            try {
+                return waitWithWakeWord(detector)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failures++
+                Log.e(TAG, "Wake audio failed (${e.javaClass.simpleName}), failure $failures", e)
+                FuryStateHolder.addLog(
+                    "ERROR",
+                    "Wake word paused",
+                    "Mic busy (${e.javaClass.simpleName}); retrying automatically — " +
+                        "Wake Fury and typed commands still work"
+                )
+                if (failures >= WAKE_REBUILD_AFTER_FAILURES) {
+                    // The ONNX sessions themselves may be the broken part; rebuild them.
+                    wakeDetector?.close()
+                    wakeDetector = createWakeDetector()
+                    if (wakeDetector == null) {
+                        FuryStateHolder.addLog(
+                            "ERROR",
+                            "Wake word offline",
+                            "Wake-word models missing; manual wake still works"
+                        )
+                        return waitWithoutWakeWord()
+                    }
+                    failures = 0
+                }
+                pollDuringBackoff(backoffMs)?.let { return it }
+                backoffMs = (backoffMs * 2).coerceAtMost(WAKE_RETRY_MAX_MS)
+            }
         }
+        return null
+    }
+
+    /** Keeps manual and typed triggers responsive while wake audio is backing off. */
+    private suspend fun pollDuringBackoff(durationMs: Long): Trigger? {
+        var waitedMs = 0L
+        while (waitedMs < durationMs && currentCoroutineContext().isActive) {
+            pollManualOrText()?.let { return it }
+            delay(100)
+            waitedMs += 100
+        }
+        return null
     }
 
     @SuppressLint("MissingPermission")
@@ -218,12 +297,22 @@ class WakeWordService : Service() {
         check(recorder.state == AudioRecord.STATE_INITIALIZED) { "Microphone unavailable" }
 
         val pcm = ShortArray(frameLength)
+        var readErrors = 0
         try {
             recorder.startRecording()
             while (isActive) {
                 pollManualOrText()?.let { return@withContext it }
                 val read = recorder.read(pcm, 0, frameLength)
-                if (read == frameLength && wake.process(pcm)) return@withContext Trigger.Wake
+                if (read == frameLength) {
+                    readErrors = 0
+                    if (wake.process(pcm)) return@withContext Trigger.Wake
+                } else if (read < 0) {
+                    // A dead audio source returns error codes forever instead of
+                    // throwing; bail out so waitForTrigger can back off and retry.
+                    if (++readErrors >= MAX_CONSECUTIVE_READ_ERRORS) {
+                        throw IllegalStateException("Microphone read failed ($read)")
+                    }
+                }
             }
             null
         } finally {
@@ -420,6 +509,22 @@ class WakeWordService : Service() {
     private fun updateListeningNotification() {
         getSystemService(NotificationManager::class.java)
             .notify(NOTIF_ID, buildNotification("Listening, boss...", listening = true))
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        super.onTaskRemoved(rootIntent)
+        // Swiping the app off Recents must not silence Fury: when the owner
+        // left wake listening on, bring the service straight back. MIUI may
+        // still block this until Autostart is enabled for Fury — the Setup
+        // tab deep-links to that switch and to the battery exemption.
+        if (prefs.wakeEnabled) {
+            runCatching {
+                startForegroundService(
+                    Intent(applicationContext, WakeWordService::class.java)
+                        .setAction(ACTION_START)
+                )
+            }
+        }
     }
 
     override fun onDestroy() {
