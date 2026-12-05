@@ -29,7 +29,9 @@ class OpenWakeWordDetector private constructor(
     private val melSession: OrtSession,
     private val embeddingSession: OrtSession,
     private val wakeSession: OrtSession,
-    private val threshold: Float
+    private val threshold: Float,
+    /** True when the owner's trained "Fury" model is in use, false for the stand-in. */
+    val usesCustomModel: Boolean
 ) {
     companion object {
         const val SAMPLE_RATE = 16_000
@@ -69,7 +71,8 @@ class OpenWakeWordDetector private constructor(
                 melSession = session(MEL_ASSET),
                 embeddingSession = session(EMBEDDING_ASSET),
                 wakeSession = session(if (hasCustom) CUSTOM_MODEL_ASSET else FALLBACK_MODEL_ASSET),
-                threshold = threshold
+                threshold = threshold,
+                usesCustomModel = hasCustom
             )
         } catch (e: Exception) {
             Log.e(TAG, "openWakeWord failed to start (${e.javaClass.simpleName})")
@@ -186,10 +189,8 @@ class OpenWakeWordDetector private constructor(
         val inputName = melSession.inputNames.iterator().next()
         OnnxTensor.createTensor(env, buffer, longArrayOf(1, samples.size.toLong())).use { tensor ->
             melSession.run(mapOf(inputName to tensor)).use { result ->
-                @Suppress("UNCHECKED_CAST")
-                val frames = (result[0].value as Array<Array<FloatArray>>)[0]
-                // Reference transform: spec / 10 + 2
-                return frames.map { row -> FloatArray(MEL_BINS) { (row[it] / 10f) + 2f } }
+                // The reference transform (spec / 10 + 2) is applied by the reshape.
+                return melFramesFromModelOutput(result[0].value, MEL_BINS)
             }
         }
     }
@@ -229,18 +230,38 @@ class OpenWakeWordDetector private constructor(
         }
     }
 
-    private fun flatten(value: Any?): FloatArray = when (value) {
-        is FloatArray -> value
-        is Array<*> -> {
-            val parts = value.map { flatten(it) }
-            val out = FloatArray(parts.sumOf { it.size })
-            var pos = 0
-            for (p in parts) {
-                p.copyInto(out, pos)
-                pos += p.size
-            }
-            out
+    private fun flatten(value: Any?): FloatArray = flattenOnnxValue(value)
+}
+
+/** Flattens nested ONNX output arrays of any depth into row-major order. */
+internal fun flattenOnnxValue(value: Any?): FloatArray = when (value) {
+    is FloatArray -> value
+    is Array<*> -> {
+        val parts = value.map { flattenOnnxValue(it) }
+        val out = FloatArray(parts.sumOf { it.size })
+        var pos = 0
+        for (p in parts) {
+            p.copyInto(out, pos)
+            pos += p.size
         }
-        else -> FloatArray(0)
+        out
+    }
+    else -> FloatArray(0)
+}
+
+/**
+ * Reshapes the mel model's output into per-frame rows, applying the
+ * reference transform (spec / 10 + 2). The model returns a 4-D tensor
+ * ([batch, 1, frames, bins]); an earlier version hard-cast the output to a
+ * 3-D array type, which threw ClassCastException on the first frame on
+ * device and silently killed wake-word detection for the rest of the
+ * process. Going through [flattenOnnxValue] never casts, and row-major
+ * order keeps frames in sequence for both 3-D and 4-D outputs.
+ */
+internal fun melFramesFromModelOutput(value: Any?, melBins: Int): List<FloatArray> {
+    val flat = flattenOnnxValue(value)
+    val frameCount = flat.size / melBins
+    return (0 until frameCount).map { frame ->
+        FloatArray(melBins) { (flat[frame * melBins + it] / 10f) + 2f }
     }
 }
