@@ -777,15 +777,22 @@ class AgentEngine(
                 override fun onResponse(call: Call, response: Response) {
                     val code = response.code
                     if ((code == 429 || code == 503) && n < MAX_PROVIDER_ATTEMPTS && !cancelled) {
+                        // Honor provider throttling guidance when supplied. Cap it so a malformed
+                        // header cannot leave a task waiting indefinitely; otherwise use backoff.
+                        val retryAfterMs = response.header("Retry-After")
+                            ?.toLongOrNull()
+                            ?.coerceIn(1L, 30L)
+                            ?.times(1_000L)
+                        val retryDelayMs = retryAfterMs ?: PROVIDER_RETRY_DELAYS_MS[n - 1]
                         response.close()
                         Log.w(
                             TAG,
                             "$logTag HTTP $code — provider busy, retrying " +
-                                "($n/${MAX_PROVIDER_ATTEMPTS - 1})"
+                                "($n/${MAX_PROVIDER_ATTEMPTS - 1}) in ${retryDelayMs}ms"
                         )
                         retryHandler.postDelayed(
                             { attemptProvider(providerIndex, n + 1) },
-                            PROVIDER_RETRY_DELAYS_MS[n - 1]
+                            retryDelayMs
                         )
                         return
                     }
